@@ -1,7 +1,7 @@
 import * as v from "react";
 import * as J from "react/jsx-runtime";
 import { Chess as z } from "chess.js";
-import { EyeOff as Cn, Lightbulb as Cr, ChevronFirst as K, Users as Ta, Eye as Tn, ChevronRight as an, RotateCw as bi, FolderOpen as cr, ChevronLast as en, Volume2 as eo, FileBarChart as er, Play as fi, Redo2 as gi, Handshake as hr, Flag as ir, ChevronLeft as nn, VolumeX as no, Cpu as pn, GitBranch as q, Settings as ta, BookOpen as vt, Undo2 as ya, Dumbbell as yn, Upload as xa, LineChart as xt, Home as _r } from "lucide-react";
+import { Bell, Menu, User, EyeOff as Cn, Lightbulb as Cr, ChevronFirst as K, Users as Ta, Eye as Tn, ChevronRight as an, RotateCw as bi, FolderOpen as cr, ChevronLast as en, Volume2 as eo, FileBarChart as er, Play as fi, Redo2 as gi, Handshake as hr, Flag as ir, ChevronLeft as nn, VolumeX as no, Cpu as pn, GitBranch as q, Settings as ta, BookOpen as vt, Undo2 as ya, Dumbbell as yn, Upload as xa, LineChart as xt, Home as _r } from "lucide-react";
 import { AuthModal as pu } from "./components/AuthModal";
 import { BotAvatar as hu, CHESS_BOTS as mu } from "./components/BotAvatars";
 import { ChessBoard as pl, BOARD_THEMES as sl } from "./components/ChessBoard";
@@ -70,6 +70,10 @@ export function App() {
 	let [onlineId, setOnlineId] = v.useState(() => gameIdFromUrl(window.location.href));
 	let [endDialogReady, setEndDialogReady] = v.useState(!1);
 	let [mobileDrawer, setMobileDrawer] = v.useState(null);
+	let [pendingNav, setPendingNav] = v.useState(null);
+	let [notifOpen, setNotifOpen] = v.useState(!1);
+	const notifRef = v.useRef(null);
+	const tickerRef = v.useRef(null);
 	const boardToolsRef = v.useRef(null);
 	let [e, t] = v.useState(() => au()), [n, r] = v.useState(() => du(au().id)), [i, a] = v.useState(!1), [o, s] = v.useState(() => initialScreenFromUrl(Boolean(onlineId))), [c, l] = v.useState(`analysis`), [u, d] = v.useState(!1), [f, p] = v.useState(e.preferences.defaultOrientation), [m, h] = v.useState(!1), [g, _] = v.useState(mu[3]), y = g.elo, [b, x] = v.useState(`w`), [S, C] = v.useState(`w`), [w, ee] = v.useState(!1), [T, E] = v.useState(null), [D, te] = v.useState(null), [O, ne] = v.useState(yf[7]), [re, ie] = v.useState(yf[7].initialSeconds), [ae, k] = v.useState(yf[7].initialSeconds), [A, j] = v.useState(() => `game-${Date.now()}`), [oe, se] = v.useState({
 		white: `White`,
@@ -126,6 +130,10 @@ export function App() {
 			if (el && el.open && !el.contains(ev.target)) {
 				el.open = false;
 			}
+			const nf = notifRef.current;
+			if (nf && !nf.contains(ev.target)) {
+				setNotifOpen(!1);
+			}
 		};
 		document.addEventListener("pointerdown", onClickOutside, true);
 		return () => document.removeEventListener("pointerdown", onClickOutside, true);
@@ -172,6 +180,13 @@ export function App() {
 		xd.enabled = V.soundEnabled;
 		xd.pack = V.soundPack || "classic";
 	}, [V.soundEnabled, V.soundPack]);
+	const safeNav = (nextScreen) => {
+		if (o === "play" && !I && N.length > 0 && nextScreen !== "play") {
+			setPendingNav(nextScreen);
+			return;
+		}
+		s(nextScreen);
+	};
 	let _t = v.useCallback((n) => {
 		let r = cu(e.id, n);
 		t(r);
@@ -224,6 +239,10 @@ export function App() {
 	}, [I, o, A]), v.useEffect(() => {
 		setMobileDrawer(null);
 	}, [o]), v.useEffect(() => {
+		if (tickerRef.current) {
+			tickerRef.current.scrollTo({ left: tickerRef.current.scrollWidth, behavior: "smooth" });
+		}
+	}, [bt, U.length]), v.useEffect(() => {
 		let e = ht.current;
 		if (ht.current = {
 			gameId: A,
@@ -664,14 +683,19 @@ export function App() {
 						})]
 					}), J.jsxs(`div`, {
 						className: `fw-captured-pieces`,
-						children: [n.map((t, n) => J.jsx(`div`, {
+						children: [n.map((t, idx) => J.jsx(`div`, {
 							className: `fw-captured-piece`,
+							style: {
+								marginLeft: idx > 0 ? (n[idx - 1] === t ? `-12px` : `2px`) : `0px`,
+								zIndex: idx + 1,
+								position: `relative`
+							},
 							children: J.jsx(ol, {
 								type: t,
 								color: e === `w` ? `b` : `w`,
 								theme: V.pieceTheme
 							})
-						}, n)), r > 0 && J.jsxs(`span`, {
+						}, idx)), r > 0 && J.jsxs(`span`, {
 							className: `text-[11px] font-bold text-slate-300 ml-1`,
 							children: [`+`, r]
 						})]
@@ -721,27 +745,28 @@ export function App() {
 							children: `WORKSPACE`
 						}),
 						J.jsxs(`button`, {
-							onClick: () => s(`landing`),
+							onClick: () => safeNav(`landing`),
 							className: ur(o === `landing`),
 							children: [J.jsx(_r, { className: `w-4 h-4` }), `Home`]
 						}),
 						J.jsxs(`button`, {
-						onClick: () => s("play-setup"),
-						className: ur(o === "play" || o === "play-setup" || o === "online"),
+							onClick: () => safeNav("play-setup"),
+							className: ur(o === "play" || o === "play-setup" || o === "online"),
 							children: [J.jsx(fi, { className: `w-4 h-4` }), `Play`]
 						}),
 						J.jsxs(`button`, {
-							onClick: () => s(`analyse`),
+							onClick: () => safeNav(`analyse`),
 							className: ur(o === `analyse` || o === `image-analysis`),
 							children: [J.jsx(xa, { className: `w-4 h-4` }), `Analyse`]
 						}),
 						J.jsxs(`button`, {
-							onClick: () => s(`library`),
+							onClick: () => safeNav(`library`),
 							className: ur(o === `library`),
 							children: [J.jsx(cr, { className: `w-4 h-4` }), `My games`]
 						}),
 						J.jsxs(`button`, {
 							onClick: () => {
+								if (o === "play" && !I && N.length > 0) { setPendingNav("analysis"); return; }
 								l(`analysis`), s(`analysis`);
 							},
 							className: ur(o === `analysis` || o === `review`),
@@ -812,29 +837,6 @@ export function App() {
 										children: [J.jsxs(`summary`, { children: [J.jsx(ta, { className: `w-4 h-4` }), ` Board tools`] }), J.jsxs(`div`, {
 											className: `fw-board-tools-panel`,
 											children: [
-												J.jsxs(`label`, { children: [`Explanation level`, J.jsxs(`select`, {
-													value: V.explanationLevel,
-													onChange: (e) => _t({
-														...V,
-														explanationLevel: e.target.value
-													}),
-													className: `bg-slate-900 border border-white/10 rounded-lg px-2 py-1 text-xs text-slate-200 cursor-pointer`,
-													title: `Explain at my level`,
-													children: [
-														J.jsx(`option`, {
-															value: `beginner`,
-															children: `Beginner`
-														}),
-														J.jsx(`option`, {
-															value: `intermediate`,
-															children: `Intermediate`
-														}),
-														J.jsx(`option`, {
-															value: `advanced`,
-															children: `Advanced`
-														})
-													]
-												})] }),
 												J.jsxs(`label`, { children: [`Piece style`, J.jsx(`select`, {
 													value: V.pieceTheme,
 													onChange: (e) => _t({
@@ -888,19 +890,39 @@ export function App() {
 												})
 											]
 										})]
-									}), J.jsx(ef, {
-										user: e,
-										isLight: fr,
-										onNavigate: s,
-										onTheme: () => _t({
-											...V,
-											themeMode: fr ? `dark` : `light`
-										}),
-										onSignIn: () => a(!0),
-										onSignOut: () => {
-											let e = tu();
-											ou(e.id), yt(e);
-										}
+									}), J.jsxs(`div`, {
+										ref: notifRef,
+										className: `relative`,
+										children: [
+											J.jsx(`button`, {
+												type: `button`,
+												"aria-label": `Notifications`,
+												"aria-expanded": notifOpen,
+												onClick: () => setNotifOpen((v) => !v),
+												className: `w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer transition`,
+												children: J.jsx(Bell, { className: `w-4.5 h-4.5` })
+											}),
+											notifOpen && J.jsxs(`div`, {
+												className: `fw-account-panel right-0 top-12 w-72 p-3`,
+												children: [
+													J.jsxs(`div`, {
+														className: `flex items-center justify-between pb-2 mb-2 border-b border-white/10`,
+														children: [
+															J.jsx(`span`, { className: `text-xs font-bold text-white`, children: `Notifications` }),
+															J.jsx(`span`, { className: `text-[10px] text-slate-400`, children: `0 unread` })
+														]
+													}),
+													J.jsxs(`div`, {
+														className: `py-5 text-center flex flex-col items-center gap-1.5`,
+														children: [
+															J.jsx(Bell, { className: `w-6 h-6 text-slate-500` }),
+															J.jsx(`p`, { className: `text-xs font-semibold text-slate-300`, children: `No new notifications` }),
+															J.jsx(`p`, { className: `text-[11px] text-slate-500`, children: `Friend challenges, invites & updates will appear here.` })
+														]
+													})
+												]
+											})
+										]
 									})]
 								})
 							]
@@ -1024,88 +1046,106 @@ export function App() {
 						children: [J.jsx(`div`, {
 							className: `${u ? `lg:col-span-12` : `lg:col-span-7`} w-full flex justify-center`,
 							children: J.jsxs(`div`, {
-								className: `flex items-stretch gap-1.5 lg:gap-3 w-full max-w-[640px]`,
-								children: [(o === `analysis` || o === `review`) && me && !u && J.jsx(Su, {
-									scoreCp: wn,
-									scoreMate: En,
-									orientation: f
-								}), J.jsxs(`div`, {
-									className: `flex-1 flex flex-col gap-1.5 lg:gap-2.5 min-w-0`,
-									children: [
-										lr(vn),
-										J.jsxs(`div`, {
-											className: `relative`,
-											children: [
-												J.jsx(pl, {
-													fen: G,
-													orientation: f,
-													theme: V.boardTheme,
-													pieceTheme: V.pieceTheme,
-													interactive: ar,
-													allowedColor: or,
-													lastMove: rr,
-													bestMoveArrow: tr,
-													hintArrow: Ce,
-													premoveColor: o === `play` && c === `ai` ? S : void 0,
-													queuedPremove: T,
-													onPremove: (e, t, n) => E({
-														from: e,
-														to: t,
-														promotion: n
+								className: `flex flex-col gap-1.5 lg:gap-2 w-full max-w-[700px] min-w-0`,
+								children: [
+									U.length > 0 && J.jsx(`div`, {
+										className: `bg-slate-900/80 border border-white/10 rounded-lg px-2 py-1`,
+										children: J.jsx(`div`, {
+											ref: tickerRef,
+											className: `fw-no-scrollbar flex items-center gap-1.5 overflow-x-auto whitespace-nowrap text-[11px] font-mono`,
+											children: U.map((mv, idx) => J.jsxs(`button`, {
+												onClick: () => P ? F({ ...P, viewPly: mv.ply }) : de(mv.ply),
+												className: `shrink-0 px-2 py-0.5 rounded transition cursor-pointer ${bt === mv.ply ? `bg-emerald-600/35 text-emerald-200 font-bold` : `text-slate-300 hover:bg-slate-800`}`,
+												children: [
+													mv.color === `w` ? `${mv.moveNumber}. ` : ``,
+													mv.san
+												]
+											}, idx))
+										})
+									}),
+									lr(vn),
+									J.jsxs(`div`, {
+										className: `relative flex items-stretch gap-1.5`,
+										children: [
+											(o === `analysis` || o === `review`) && me && !u && J.jsx(Su, {
+												scoreCp: wn,
+												scoreMate: En,
+												orientation: f
+											}),
+											J.jsxs(`div`, {
+												className: `relative flex-1 min-w-0`,
+												children: [
+													J.jsx(pl, {
+														fen: G,
+														orientation: f,
+														theme: V.boardTheme,
+														pieceTheme: V.pieceTheme,
+														interactive: ar,
+														allowedColor: or,
+														lastMove: rr,
+														bestMoveArrow: tr,
+														hintArrow: Ce,
+														premoveColor: o === `play` && c === `ai` ? S : void 0,
+														queuedPremove: T,
+														onPremove: (e, t, n) => E({
+															from: e,
+															to: t,
+															promotion: n
+														}),
+														showAnnotationTools: o === `analysis` || o === `review`,
+														moveBadge: nr,
+														onMove: on
 													}),
-													showAnnotationTools: o === `analysis` || o === `review`,
-													moveBadge: nr,
-													onMove: on
-												}),
-												T && o === `play` && J.jsxs(`div`, {
-													className: `fw-premove-status`,
-													children: [J.jsxs(`span`, { children: [
-														`Premove queued · `,
-														T.from,
-														` → `,
-														T.to
-													] }), J.jsx(`button`, {
-														onClick: () => E(null),
-														children: `Cancel premove`
-													})]
-												}),
-												o === `play` && I && !endDialogReady && D !== A && J.jsxs(`div`, {
-													className: `mt-1.5 bg-slate-900/95 border border-emerald-500/40 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 text-xs shadow-lg`,
-													children: [
-														J.jsx(`span`, { className: `font-semibold text-white truncate`, children: I }),
-														J.jsx(`button`, {
-															onClick: () => setEndDialogReady(!0),
-															className: `text-emerald-300 font-bold shrink-0 cursor-pointer`,
-															children: `Result`
-														})
-													]
-												}),
-												o === `play` && c === `ai` && !I && Ct.turn() !== S && !T && J.jsx(`p`, {
-													className: `fw-premove-help hidden lg:block`,
-													children: `Opponent’s turn. Select one of your pieces to queue a premove.`
-												}),
-												I && o === `play` && D === A && J.jsxs(`div`, {
-													className: `mt-2 bg-slate-900/95 border border-emerald-500/30 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-xl`,
-													children: [J.jsxs(`div`, { className: `min-w-0`, children: [J.jsx(`div`, {
-														className: `text-xs lg:text-sm font-bold text-white truncate`,
-														children: I
-													}), J.jsx(`div`, {
-														className: `hidden lg:block text-xs text-slate-400`,
-														children: `Run Game Review to inspect classifications, accuracy, and expected Elo.`
-													})] }), J.jsx(`div`, {
-														className: `flex items-center gap-2 shrink-0`,
-														children: J.jsx(`button`, {
-															onClick: () => te(null),
-															className: `px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer`,
-															children: `Result`
-														})
-													})]
-												})
-											]
-										}),
-										lr(bn)
-									]
-								})]
+													T && o === `play` && J.jsxs(`div`, {
+														className: `fw-premove-status`,
+														children: [J.jsxs(`span`, { children: [
+															`Premove queued · `,
+															T.from,
+															` → `,
+															T.to
+														] }), J.jsx(`button`, {
+															onClick: () => E(null),
+															children: `Cancel premove`
+														})]
+													}),
+													o === `play` && I && !endDialogReady && D !== A && J.jsxs(`div`, {
+														className: `mt-1.5 bg-slate-900/95 border border-emerald-500/40 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 text-xs shadow-lg`,
+														children: [
+															J.jsx(`span`, { className: `font-semibold text-white truncate`, children: I }),
+															J.jsx(`button`, {
+																onClick: () => setEndDialogReady(!0),
+																className: `text-emerald-300 font-bold shrink-0 cursor-pointer`,
+																children: `Result`
+															})
+														]
+													}),
+													o === `play` && c === `ai` && !I && Ct.turn() !== S && !T && J.jsx(`p`, {
+														className: `fw-premove-help hidden lg:block`,
+														children: `Opponent’s turn. Select one of your pieces to queue a premove.`
+													}),
+													I && o === `play` && D === A && J.jsxs(`div`, {
+														className: `mt-2 bg-slate-900/95 border border-emerald-500/30 rounded-xl px-3 py-2 flex items-center justify-between gap-2 shadow-xl`,
+														children: [J.jsxs(`div`, { className: `min-w-0`, children: [J.jsx(`div`, {
+															className: `text-xs lg:text-sm font-bold text-white truncate`,
+															children: I
+														}), J.jsx(`div`, {
+															className: `hidden lg:block text-xs text-slate-400`,
+															children: `Run Game Review to inspect classifications, accuracy, and expected Elo.`
+														})] }), J.jsx(`div`, {
+															className: `flex items-center gap-2 shrink-0`,
+															children: J.jsx(`button`, {
+																onClick: () => te(null),
+																className: `px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer`,
+																children: `Result`
+															})
+														})]
+													})
+												]
+											})
+										]
+									}),
+									lr(bn)
+								]
 							})
 						}), !u && J.jsxs(`div`, {
 							className: `${mobileDrawer ? `fixed inset-x-0 bottom-[58px] z-50 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-slate-950 p-3 shadow-2xl` : `hidden`} lg:static lg:inset-auto lg:z-auto lg:max-h-none lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:flex lg:col-span-5 flex-col gap-3`,
@@ -1113,12 +1153,75 @@ export function App() {
 								mobileDrawer && J.jsxs(`div`, {
 									className: `flex lg:hidden items-center justify-between pb-2 mb-2 border-b border-white/10`,
 									children: [
-										J.jsx(`span`, { className: `text-sm font-bold text-white capitalize`, children: mobileDrawer === `review` ? `Game Review` : mobileDrawer === `engine` ? `Engine Analysis` : `Moves & Controls` }),
+										J.jsx(`span`, { className: `text-sm font-bold text-white capitalize`, children: mobileDrawer === `options` ? `Game Options` : mobileDrawer === `review` ? `Game Review` : mobileDrawer === `engine` ? `Engine Analysis` : `Moves & Controls` }),
 										J.jsx(`button`, {
 											onClick: () => setMobileDrawer(null),
 											className: `px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-semibold text-slate-200 cursor-pointer`,
 											children: `Close`
 										})
+									]
+								}),
+								mobileDrawer === `options` && J.jsxs(`div`, {
+									className: `flex flex-col gap-2 lg:hidden`,
+									children: o === `play` ? [
+										J.jsxs(`button`, {
+											onClick: () => { sn(); setMobileDrawer(null); },
+											disabled: N.length === 0 || w,
+											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-sm font-semibold text-white flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(ya, { className: `w-4 h-4` }), `Takeback Move`]
+										}, `opt-undo`),
+										!I && J.jsxs(`button`, {
+											onClick: () => {
+												L(`Draw by Agreement`), se((e) => ({ ...e, result: `1/2-1/2` })), xd.playGameEnd(!1), setMobileDrawer(null);
+											},
+											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-amber-300 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(hr, { className: `w-4 h-4` }), `Offer Draw`]
+										}, `opt-draw`),
+										!I && N.length > 0 && J.jsxs(`button`, {
+											onClick: () => {
+												let e = (c === `ai` ? S : Ct.turn()) === `w` ? `b` : `w`;
+												L(`${e === `w` ? `White` : `Black`} wins by resignation`), se((t) => ({ ...t, result: e === `w` ? `1-0` : `0-1` })), xd.playGameEnd(!1), setMobileDrawer(null);
+											},
+											className: `w-full py-2.5 px-3 rounded-xl bg-red-900/40 hover:bg-red-900/60 border border-red-500/30 text-sm font-semibold text-red-300 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(ir, { className: `w-4 h-4` }), `Resign Game`]
+										}, `opt-resign`),
+										J.jsxs(`button`, {
+											onClick: () => { setMobileDrawer(null); p((e) => e === `w` ? `b` : `w`); },
+											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-200 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(bi, { className: `w-4 h-4` }), `Flip Board`]
+										}, `opt-flip`),
+										J.jsxs(`button`, {
+											onClick: () => { setMobileDrawer(null); safeNav("play-setup"); },
+											className: `w-full py-2.5 px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/30 text-sm font-semibold text-emerald-300 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(fi, { className: `w-4 h-4` }), `New Game`]
+										}, `opt-new`)
+									] : [
+										J.jsxs(`button`, {
+											onClick: () => { setMobileDrawer(null); p((e) => e === `w` ? `b` : `w`); },
+											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-white flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(bi, { className: `w-4 h-4` }), `Flip Board`]
+										}, `aopt-flip`),
+										J.jsxs(`button`, {
+											onClick: () => { he((v) => !v); setMobileDrawer(null); },
+											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-200 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(pn, { className: `w-4 h-4` }), `Engine: ${me ? `On` : `Off`}`]
+										}, `aopt-eng`),
+										J.jsxs(`button`, {
+											onClick: () => { setMobileDrawer(null); dn(); },
+											disabled: N.length === 0,
+											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-sm font-semibold text-slate-200 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(cr, { className: `w-4 h-4` }), `Save Game`]
+										}, `aopt-save`),
+										J.jsxs(`button`, {
+											onClick: () => { setMobileDrawer(null); safeNav("analyse"); },
+											className: `w-full py-2.5 px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/30 text-sm font-semibold text-emerald-300 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(xa, { className: `w-4 h-4` }), `Import PGN / FEN`]
+										}, `aopt-import`),
+										J.jsxs(`button`, {
+											onClick: () => { setMobileDrawer(null); tn("analysis"); },
+											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-200 flex items-center gap-2 cursor-pointer`,
+											children: [J.jsx(fi, { className: `w-4 h-4` }), `Reset Board`]
+										}, `aopt-reset`)
 									]
 								}),
 								J.jsxs(`div`, {
@@ -1298,7 +1401,7 @@ export function App() {
 										className: `max-h-40 overflow-y-auto bg-slate-950/60 rounded-lg border border-white/5 p-2 text-xs font-mono`,
 										children: U.length === 0 ? J.jsx(`div`, {
 											className: `text-slate-500 text-center py-3 font-sans`,
-											children: `Make a move on the board (right-click drag to draw arrows)`
+											children: `Make a move on the board to start.`
 										}) : J.jsx(`div`, {
 											className: `grid grid-cols-[2.2rem_1fr_1fr] gap-y-1`,
 											children: Array.from({ length: Math.ceil(U.length / 2) }).map((e, t) => {
@@ -1383,89 +1486,62 @@ export function App() {
 			!u && Et && J.jsxs(`nav`, {
 				"aria-label": `Board actions`,
 				className: `mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 bg-slate-950 border-t border-white/10 flex items-center z-50`,
-				children: o === `play` ? [
+				children: [
 					J.jsxs(`button`, {
-						onClick: () => setMobileDrawer((d) => d === `moves` ? null : `moves`),
-						className: dr(mobileDrawer === `moves`),
-						children: [J.jsx(vt, { className: `w-5 h-5` }), `Moves`]
-					}, `m-moves`),
-					J.jsxs(`button`, {
-						onClick: sn,
-						disabled: N.length === 0 || w,
-						className: dr(!1),
-						children: [J.jsx(ya, { className: `w-5 h-5` }), `Undo`]
-					}, `m-undo`),
-					J.jsxs(`button`, {
-						onClick: ln,
-						disabled: !!I || w,
-						className: dr(!1),
-						children: [J.jsx(Cr, { className: `w-5 h-5` }), `Hint`]
-					}, `m-hint`),
-					!I && N.length > 0 ? J.jsxs(`button`, {
-						onClick: () => {
-							let e = (c === `ai` ? S : Ct.turn()) === `w` ? `b` : `w`;
-							L(`${e === `w` ? `White` : `Black`} wins by resignation`), se((t) => ({
-								...t,
-								result: e === `w` ? `1-0` : `0-1`
-							})), xd.playGameEnd(!1);
-						},
-						className: dr(!1),
-						children: [J.jsx(ir, { className: `w-5 h-5 text-red-400` }), `Resign`]
-					}, `m-resign`) : J.jsxs(`button`, {
-						onClick: () => te(null),
-						className: dr(!1),
-						children: [J.jsx(er, { className: `w-5 h-5` }), `Result`]
-					}, `m-result`),
-					J.jsxs(`button`, {
-						onClick: () => s("play-setup"),
-						className: dr(!1),
-						children: [J.jsx(fi, { className: `w-5 h-5` }), `New`]
-					}, `m-new`)
-				] : [
+						onClick: () => setMobileDrawer((d) => d === `options` ? null : `options`),
+						className: dr(mobileDrawer === `options`),
+						children: [J.jsx(Menu, { className: `w-5 h-5` }), `Menu`]
+					}, `b-menu`),
 					J.jsxs(`button`, {
 						onClick: () => P ? F({ ...P, viewPly: Math.max(0, P.viewPly - 1) }) : de((e) => Math.max(0, e - 1)),
 						disabled: bt === 0,
 						className: dr(!1),
 						children: [J.jsx(nn, { className: `w-5 h-5` }), `Prev`]
-					}, `a-prev`),
+					}, `b-prev`),
+					J.jsxs(`button`, {
+						onClick: ln,
+						disabled: (o === `play` && !!I) || w,
+						className: dr(!1),
+						children: [J.jsx(Cr, { className: `w-5 h-5` }), `Best`]
+					}, `b-best`),
 					J.jsxs(`button`, {
 						onClick: () => P ? F({ ...P, viewPly: Math.min(P.moves.length, P.viewPly + 1) }) : de((e) => Math.min(N.length, e + 1)),
 						disabled: bt === U.length,
 						className: dr(!1),
 						children: [J.jsx(an, { className: `w-5 h-5` }), `Next`]
-					}, `a-next`),
-					J.jsxs(`button`, {
-						onClick: () => setMobileDrawer((d) => d === `moves` ? null : `moves`),
-						className: dr(mobileDrawer === `moves`),
-						children: [J.jsx(vt, { className: `w-5 h-5` }), `Moves`]
-					}, `a-moves`),
-					J.jsxs(`button`, {
-						onClick: () => setMobileDrawer((d) => d === `engine` ? null : `engine`),
-						className: dr(mobileDrawer === `engine`),
-						children: [J.jsx(xt, { className: `w-5 h-5` }), `Engine`]
-					}, `a-engine`),
+					}, `b-next`),
 					J.jsxs(`button`, {
 						onClick: () => {
-							if (N.length > 0 && !Te && !ct) fn();
-							setMobileDrawer(`review`);
+							if (o === `play`) {
+								if (N.length > 0 && !Te && !ct) fn();
+								else { l(`analysis`); s(`review`); }
+							} else {
+								if (N.length > 0 && !Te && !ct) fn();
+								setMobileDrawer(`review`);
+							}
 						},
 						className: dr(mobileDrawer === `review`),
-						children: [J.jsx(er, { className: `w-5 h-5` }), `Review`]
-					}, `a-review`)
+						children: [J.jsx(er, { className: `w-5 h-5` }), `Analyse`]
+					}, `b-analyse`)
 				]
 			}),
 			!u && !Et && J.jsxs(`nav`, {
 				className: `mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 bg-slate-950 border-t border-white/10 flex items-center z-30`,
 				children: [
 					J.jsxs(`button`, {
-						onClick: () => s(`landing`),
-						className: dr(o === `landing`),
-						children: [J.jsx(_r, { className: `w-5 h-5` }), `Home`]
+						onClick: () => s(`analyse`),
+						className: dr(o === `analyse` || o === `image-analysis` || o === `analysis` || o === `review` || o === `report`),
+						children: [J.jsx(xt, { className: `w-5 h-5` }), `Analyse`]
 					}),
 					J.jsxs(`button`, {
-						onClick: () => s(`analyse`),
-						className: dr(o === `analyse` || o === `analysis` || o === `review` || o === `report`),
-						children: [J.jsx(xt, { className: `w-5 h-5` }), `Analyse`]
+						onClick: () => s(`training`),
+						className: dr(o === `training` || o === `puzzles` || o === `weaknesses` || o === `openings`),
+						children: [J.jsx(yn, { className: `w-5 h-5` }), `Puzzles`]
+					}),
+					J.jsxs(`button`, {
+						onClick: () => s("play-setup"),
+						className: dr(o === "play" || o === "play-setup" || o === "online"),
+						children: [J.jsx(fi, { className: `w-5 h-5` }), `Play`]
 					}),
 					J.jsxs(`button`, {
 						onClick: () => s(`library`),
@@ -1473,14 +1549,9 @@ export function App() {
 						children: [J.jsx(cr, { className: `w-5 h-5` }), `Games`]
 					}),
 					J.jsxs(`button`, {
-						onClick: () => s(`training`),
-						className: dr(o === `weaknesses` || o === `training` || o === `puzzles` || o === `performance` || o === `openings`),
-						children: [J.jsx(yn, { className: `w-5 h-5` }), `Improve`]
-					}),
-					J.jsxs(`button`, {
-						onClick: () => s("play-setup"),
-						className: dr(o === "play" || o === "play-setup" || o === "online"),
-						children: [J.jsx(fi, { className: `w-5 h-5` }), `Play`]
+						onClick: () => s(`settings`),
+						className: dr(o === `settings` || o === `dashboard`),
+						children: [J.jsx(User, { className: `w-5 h-5` }), `Profile`]
 					})
 				]
 			}),
@@ -1499,6 +1570,36 @@ export function App() {
 				onReview: () => {
 					fn();
 				}
+			}),
+			pendingNav && J.jsx(`div`, {
+				className: `fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4`,
+				children: J.jsxs(`div`, {
+					className: `w-full max-w-sm bg-slate-900 border border-white/15 rounded-2xl p-5 shadow-2xl flex flex-col gap-3`,
+					children: [
+						J.jsx(`h3`, { className: `text-base font-bold text-white`, children: `Abandon current game?` }),
+						J.jsx(`p`, { className: `text-xs text-slate-300 leading-relaxed`, children: `A match is currently in progress. Leaving this page will abandon your game.` }),
+						J.jsxs(`div`, {
+							className: `grid grid-cols-2 gap-2 pt-1`,
+							children: [
+								J.jsx(`button`, {
+									onClick: () => setPendingNav(null),
+									className: `py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer`,
+									children: `Keep Playing`
+								}),
+								J.jsx(`button`, {
+									onClick: () => {
+										const dest = pendingNav;
+										setPendingNav(null);
+										if (dest === "analysis") l("analysis");
+										s(dest);
+									},
+									className: `py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer`,
+									children: `Abandon Game`
+								})
+							]
+						})
+					]
+				})
 			}),
 			i && J.jsx(pu, {
 				onClose: () => a(!1),

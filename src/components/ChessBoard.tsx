@@ -486,15 +486,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   return (
     <>
-    {showAnnotationTools && <div className="fw-annotation-tools">
-      <button aria-pressed={annotationMode} onClick={() => setAnnotationMode(v => !v)}>
-        {annotationMode ? 'Finish drawing' : 'Draw arrows'}
-      </button>
-      <button disabled={!userArrows.length && !markedSquares.length} onClick={() => { setUserArrows([]); setMarkedSquares([]); }}>Clear marks</button>
-      <span>{annotationMode ? 'Drag to draw or tap a square to mark it.' : 'Right-drag to draw. Move pieces to explore.'}</span>
-    </div>}
     <div
-      className="relative select-none w-full aspect-square max-w-[620px] rounded-md overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-black/40"
+      className="relative select-none w-full aspect-square max-w-[680px] rounded-md overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-black/40"
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Square Grid */}

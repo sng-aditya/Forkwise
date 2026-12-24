@@ -377,7 +377,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Unlimited Practice
+            Practice
           </button>
           <button
             onClick={() => setSource('daily')}
@@ -458,7 +458,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
           </h2>
           <p className="text-xs text-slate-400 max-w-md">
             {source === 'mistakes'
-              ? 'Analyse a game to turn your blunders into puzzles, or switch to Unlimited Practice!'
+              ? 'Analyse a game to turn your blunders into puzzles, or switch to Practice!'
               : source === 'practice' && solvedIds.size > 0
                 ? 'Great work! Change filters or reset solved progress to replay them.'
                 : 'Could not load the daily puzzle right now. Please check your connection.'}

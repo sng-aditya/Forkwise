@@ -8,7 +8,7 @@ import {
   type SoundPack,
   type UserPreferences,
 } from '../types/chess';
-import { PIECE_THEMES } from '../utils/chessPieces';
+import { PIECE_THEMES, ChessPiece } from '../utils/chessPieces';
 import { SOUND_PACKS, soundEngine } from '../utils/sound';
 import { BOARD_THEMES } from './ChessBoard';
 
@@ -52,7 +52,53 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Board & Appearance */}
       {section === 'appearance' && <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-4">
-        <h3 className="text-sm font-bold text-white">Board, Pieces & Audio</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-white">Board, Pieces & Audio</h3>
+          <span className="text-[11px] text-slate-400">
+            {BOARD_THEMES[preferences.boardTheme].name} · {PIECE_THEMES[preferences.pieceTheme].name}
+          </span>
+        </div>
+
+        {/* Live 4x4 preview so users immediately see board theme + piece style */}
+        <div className="flex items-center justify-center sm:justify-start gap-4 bg-slate-950/60 border border-white/10 rounded-xl p-3">
+          <div className="grid grid-cols-4 grid-rows-4 w-36 h-36 rounded-lg overflow-hidden ring-1 ring-white/15 shrink-0 shadow-md">
+            {([
+              ['rb', 'nb', 'qb', 'kb'],
+              ['pb', 'pb', null, 'pb'],
+              [null, null, 'pw', null],
+              ['rw', 'nw', 'qw', 'kw'],
+            ] as const).map((row, r) =>
+              row.map((cell, c) => {
+                const isLight = (r + c) % 2 === 0;
+                const colors = BOARD_THEMES[preferences.boardTheme];
+                return (
+                  <div
+                    key={`${r}-${c}`}
+                    style={{ backgroundColor: isLight ? colors.light : colors.dark }}
+                    className="flex items-center justify-center"
+                  >
+                    {cell && (
+                      <div className="w-[86%] h-[86%]">
+                        <ChessPiece
+                          type={cell[0] as 'p' | 'n' | 'b' | 'r' | 'q' | 'k'}
+                          color={cell[1] as 'w' | 'b'}
+                          theme={preferences.pieceTheme}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <div className="text-xs text-slate-300 flex flex-col gap-1">
+            <div className="font-semibold text-white">Live Preview</div>
+            <p className="text-[11px] text-slate-400">
+              Updates instantly when you change board theme or piece style.
+            </p>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <label className="flex flex-col gap-1.5">
             <span className="text-slate-400">Board Theme</span>
@@ -102,24 +148,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             >
               <option value="w">White at Bottom</option>
               <option value="b">Black at Bottom</option>
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-1.5">
-            <span className="text-slate-400">Explanation Level (&ldquo;Explain at my level&rdquo;)</span>
-            <select
-              value={preferences.explanationLevel}
-              onChange={(e) =>
-                onUpdatePreferences({
-                  ...preferences,
-                  explanationLevel: e.target.value as UserPreferences['explanationLevel'],
-                })
-              }
-              className="bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
-            >
-              <option value="beginner">Beginner — Simple & encouraging</option>
-              <option value="intermediate">Intermediate — Balanced tactical context</option>
-              <option value="advanced">Advanced — Full ΔEP, ΔEval & depth telemetry</option>
             </select>
           </label>
 

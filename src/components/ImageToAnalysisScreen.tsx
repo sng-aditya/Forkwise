@@ -59,6 +59,10 @@ function placementToGrid(placement: string): (PieceCode | null)[][] {
   return grid;
 }
 
+function rotateGrid180(grid: (PieceCode | null)[][]): (PieceCode | null)[][] {
+  return [...grid].reverse().map((row) => [...row].reverse());
+}
+
 function gridToPlacement(grid: (PieceCode | null)[][]): string {
   return grid
     .map((row) => {
@@ -103,8 +107,6 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
 
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [apiEndpoint, setApiEndpoint] = useState('');
-  const [showAdvancedApi, setShowAdvancedApi] = useState(false);
   const [progress, setProgress] = useState<RecognitionProgress | null>(null);
   const [recognitionResult, setRecognitionResult] = useState<RecognitionResult | null>(null);
 
@@ -147,9 +149,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
     setPasteHint('');
     setImageUrl(dataUrl);
     setRecognitionResult(null);
-    const res = await recogniseChessboardFromImage(dataUrl, setProgress, {
-      apiEndpoint: apiEndpoint.trim() || undefined,
-    });
+    const res = await recogniseChessboardFromImage(dataUrl, setProgress);
     setRecognitionResult(res);
     setGrid(placementToGrid(res.piecePlacement));
     setOrientation(res.orientation === 'black' ? 'b' : 'w');
@@ -268,16 +268,12 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
   const isProcessing = progress && progress.stage !== 'done';
 
   return (
-    <div className="max-w-[1220px] mx-auto px-4 py-6 flex flex-col gap-6">
+    <div className="max-w-[1220px] mx-auto px-4 py-6 flex flex-col gap-5">
       <div>
         <h2 className="text-2xl font-bold text-white flex items-center gap-2">
           <ImageIcon className="w-6 h-6 text-emerald-400" />
-          Analyse from Image & Shareable Positions
+          Analyse from Image
         </h2>
-        <p className="text-xs text-slate-400 mt-1">
-          Upload a chessboard screenshot (PNG, JPG, WEBP), paste from clipboard (`Ctrl+V`), or
-          capture with your mobile camera. Verify the position and generate a shareable link.
-        </p>
       </div>
 
       {/* Upload Dropzone */}
@@ -300,10 +296,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
         }`}
       >
         <div className="flex flex-col items-center gap-3">
-          <Upload className="w-8 h-8 text-emerald-400" />
-          <div className="text-sm font-semibold text-white">
-            Drop a chessboard screenshot here, or press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-xs">Ctrl+V</kbd> to paste
-          </div>
+          <Upload className="w-7 h-7 text-emerald-400" />
           <div className="flex flex-wrap items-center justify-center gap-2">
             <input
               ref={fileInputRef}
@@ -321,7 +314,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <ImageIcon className="w-3.5 h-3.5" />
-              Upload Screenshot
+              Upload Image
             </button>
 
             <button
@@ -329,7 +322,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
               className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Clipboard className="w-3.5 h-3.5" />
-              Paste Screenshot
+              Paste
             </button>
 
             <input
@@ -349,30 +342,10 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
               className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5 text-sky-400" />
-              Camera Capture
+              Camera
             </button>
-
-            <span className="text-[11px] text-slate-400">
-              {pasteHint || 'PNG, JPG, WEBP supported'}
-            </span>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setShowAdvancedApi((v) => !v)}
-            className="text-[11px] text-slate-500 hover:text-slate-300 cursor-pointer"
-          >
-            {showAdvancedApi ? 'Hide' : 'Show'} Advanced: External Recognition API (Optional)
-          </button>
-          {showAdvancedApi && (
-            <input
-              type="text"
-              value={apiEndpoint}
-              onChange={(e) => setApiEndpoint(e.target.value)}
-              placeholder="Optional: custom chessimg2pos / Fenshot API endpoint URL"
-              className="mt-1 w-full max-w-lg bg-slate-950 border border-white/10 rounded-lg px-3 py-1.5 text-[11px] text-slate-300 font-mono focus:outline-none focus:border-emerald-500"
-            />
-          )}
+          {pasteHint && <span className="text-[11px] text-amber-300">{pasteHint}</span>}
         </div>
       </div>
 
@@ -502,11 +475,14 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
             <h3 className="text-sm font-bold text-white">Verify & Edit Reconstructed Position</h3>
             <div className="flex items-center gap-2 text-xs">
               <button
-                onClick={() => setOrientation((o) => (o === 'w' ? 'b' : 'w'))}
+                onClick={() => {
+                  setGrid((g) => rotateGrid180(g));
+                  setOrientation((o) => (o === 'w' ? 'b' : 'w'));
+                }}
                 className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" />
-                Flip
+                Rotate 180°
               </button>
               <button
                 onClick={() => setGrid(placementToGrid('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR'))}
@@ -617,12 +593,47 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
               </div>
 
               <div>
+                <span className="text-slate-400 font-semibold block mb-1.5">Pawn Direction</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (orientation !== 'w') {
+                        setGrid((g) => rotateGrid180(g));
+                        setOrientation('w');
+                      }
+                    }}
+                    className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
+                      orientation === 'w'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    White ↑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (orientation !== 'b') {
+                        setGrid((g) => rotateGrid180(g));
+                        setOrientation('b');
+                      }
+                    }}
+                    className={`py-1.5 rounded-lg font-semibold cursor-pointer ${
+                      orientation === 'b'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Black ↑
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <span className="text-slate-400 font-semibold block mb-1">
                   Castling Rights
                 </span>
-                <p className="text-[10px] text-slate-500 mb-1.5 leading-snug">
-                  Inferred from king/rook squares — uncheck if either piece has already moved.
-                </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {(['K', 'Q', 'k', 'q'] as const).map((k) => (
                     <label
@@ -696,7 +707,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
                 disabled={!validation.valid}
                 className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer transition shadow"
               >
-                Confirm, Save Link & Open Analysis Board →
+                Open Analysis Board →
               </button>
             </div>
           </div>

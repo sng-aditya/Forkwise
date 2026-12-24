@@ -29,7 +29,10 @@ export const EvalBar: React.FC<EvalBarProps> = ({ scoreCp, scoreMate, orientatio
   const whiteAdvantage = (scoreMate !== null && scoreMate > 0) || (scoreCp !== null && scoreCp >= 0);
 
   return (
-    <div className="w-7 h-full min-h-[300px] rounded-lg overflow-hidden bg-slate-900 border border-white/15 flex flex-col relative select-none shadow-lg">
+    <div
+      className="w-5 self-stretch rounded-md overflow-hidden bg-slate-900 border border-white/15 flex flex-col relative select-none shadow-md shrink-0"
+      title={`Evaluation: ${label}`}
+    >
       {/* Top section */}
       <div
         className="w-full transition-all duration-500 ease-out"
@@ -45,16 +48,16 @@ export const EvalBar: React.FC<EvalBarProps> = ({ scoreCp, scoreMate, orientatio
           backgroundColor: whiteOnBottom ? '#f8fafc' : '#1e293b',
         }}
       />
-      {/* Label */}
+      {/* Compact numeric advantage */}
       <span
-        className={`absolute left-0 right-0 text-center text-[10px] font-bold px-0.5 pointer-events-none ${
+        className={`absolute left-0 right-0 text-center text-[8px] leading-none font-extrabold tracking-tighter pointer-events-none tabular-nums ${
           whiteAdvantage
             ? whiteOnBottom
-              ? 'bottom-1.5 text-slate-900'
-              : 'top-1.5 text-slate-900'
+              ? 'bottom-1 text-slate-900'
+              : 'top-1 text-slate-900'
             : whiteOnBottom
-              ? 'top-1.5 text-slate-100'
-              : 'bottom-1.5 text-slate-100'
+              ? 'top-1 text-slate-100'
+              : 'bottom-1 text-slate-100'
         }`}
       >
         {label}

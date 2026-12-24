@@ -131,86 +131,28 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
         />
       ) : (
         <>
-
-      {/* Three prominent PRD options */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 flex flex-col justify-between gap-4 hover:border-emerald-500/40 transition">
-          <div>
-            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mb-3">
-              <FileUp className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">1. Upload PGN File</h3>
-            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-              Import a `.pgn` file exported from Chess.com, Lichess, or any chess software.
-            </p>
-          </div>
-          <div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pgn,.txt"
-              onChange={handleFileUpload}
-              className="hidden"
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition"
-            >
-              Choose PGN File
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 flex flex-col justify-between gap-4 hover:border-sky-500/40 transition">
-          <div>
-            <div className="w-11 h-11 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center mb-3">
-              <Upload className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">2. Paste PGN or FEN</h3>
-            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-              Paste complete game notation or a single FEN position directly below.
-            </p>
-          </div>
-          <button
-            onClick={onLoadSampleGame}
-            className="w-full py-2.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/30 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Try Sample Opera Game
-          </button>
-        </div>
-
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 flex flex-col justify-between gap-4 hover:border-amber-500/40 transition">
-          <div>
-            <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center mb-3">
-              <Grid3X3 className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">3. Analyse on Board</h3>
-            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
-              Start from the initial position, play moves freely, and explore Stockfish lines.
-            </p>
-          </div>
-          <button
-            onClick={onStartBlankBoard}
-            className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-white text-xs font-semibold cursor-pointer transition"
-          >
-            Open Interactive Board
-          </button>
-        </div>
-      </div>
-
-      {/* Paste box */}
+      {/* Paste box on top */}
       <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="text-sm font-bold text-white">Paste PGN Notation or FEN String</label>
-          <button
-            type="button"
-            onClick={() => void handleClipboardPaste()}
-            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
-          >
-            <ClipboardPaste className="w-3.5 h-3.5" />
-            Paste from Clipboard
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onLoadSampleGame}
+              className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/30 text-sky-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Sample Game
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleClipboardPaste()}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <ClipboardPaste className="w-3.5 h-3.5" />
+              Paste
+            </button>
+          </div>
         </div>
         <textarea
           value={pasteText}
@@ -218,8 +160,8 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
             setPasteText(e.target.value);
             if (error) setError('');
           }}
-          rows={6}
-          placeholder={`[Event "Casual Game"]\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...`}
+          rows={5}
+          placeholder={`[Event "Game"]\n1. e4 e5 2. Nf3 Nc6 ...`}
           className="w-full bg-slate-950 border border-white/15 rounded-xl p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
         />
         {error && <p className="text-xs text-red-400">{error}</p>}
@@ -229,7 +171,48 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
             disabled={!pasteText.trim()}
             className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer transition"
           >
-            Open in Analysis Workspace →
+            Analyse →
+          </button>
+        </div>
+      </div>
+
+      {/* Two clean secondary options: Analyse on Board then Upload PGN File */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <button
+          onClick={onStartBlankBoard}
+          className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex items-center gap-4 text-left hover:border-amber-500/40 transition cursor-pointer"
+        >
+          <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+            <Grid3X3 className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-white">Analyse on Board</h3>
+            <p className="text-xs text-slate-400 mt-0.5">Start from a fresh interactive board.</p>
+          </div>
+        </button>
+
+        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-emerald-500/40 transition">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+              <FileUp className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-white">Upload PGN File</h3>
+              <p className="text-xs text-slate-400 mt-0.5">.pgn or .txt file</p>
+            </div>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pgn,.txt"
+            onChange={handleFileUpload}
+            className="hidden"
+          />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition shrink-0"
+          >
+            Upload
           </button>
         </div>
       </div>
