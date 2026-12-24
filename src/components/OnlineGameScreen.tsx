@@ -26,14 +26,17 @@ function ResultDialog({ game, busy, onDismiss, onRematch, onNewGame, onReview }:
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const el = ref.current; el?.showModal(); return () => el?.close(); }, []);
   const requested = !!game.seat && game.rematchRequests.includes(game.seat);
+  const opponentSeat = game.seat === 'w' ? 'b' : game.seat === 'b' ? 'w' : null;
+  const opponentRequested = !!opponentSeat && game.rematchRequests.includes(opponentSeat);
   return <dialog ref={ref} className="fw-game-dialog" aria-labelledby="online-result-title"
     onCancel={e => { e.preventDefault(); onDismiss(); }}>
     <div className="fw-dialog-top"><span>Game result</span><button aria-label="Close" onClick={onDismiss}><X size={18} /></button></div>
     <div className="fw-result-score">{game.result === '1/2-1/2' ? '½ – ½' : game.result === '1-0' ? '1 – 0' : '0 – 1'}</div>
     <h2 id="online-result-title">Game finished</h2><p>{game.reason}</p>
+    {opponentRequested && !requested && <p style={{ color: '#a8d58d', fontWeight: 600 }}>Your opponent wants a rematch!</p>}
     <div className="fw-dialog-actions">
       {game.seat && <button className="fw-primary" disabled={busy || requested} onClick={onRematch}>
-        {requested ? 'Waiting for opponent' : 'Request rematch'}
+        {requested ? 'Waiting for opponent' : opponentRequested ? 'Accept rematch' : 'Request rematch'}
       </button>}
       <button className="fw-secondary" onClick={onNewGame}>New invite</button>
       {game.moves.length > 0 && <button className="fw-dialog-review" onClick={onReview}>Review game</button>}
@@ -89,7 +92,7 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
       } finally { pending = false; }
     };
     void poll();
-    const timer = window.setInterval(poll, 1800);
+    const timer = window.setInterval(poll, 900);
     return () => { alive = false; window.clearInterval(timer); };
   }, [id]);
   useEffect(() => {
@@ -173,11 +176,34 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
         <button onClick={() => void copy()}><Copy size={17} /> {copied ? 'Copied' : 'Copy link'}</button></div>
     </div>}
     {!game.seat && game.status === 'waiting' && <div className="fw-invite-box">
-      <strong>Join this game</strong><div className="fw-join-link">
-        <input aria-label="Your player name" placeholder="Your player name" maxLength={32} value={name} onChange={e => setName(e.target.value)} />
+      <strong>Enter your name to join &amp; play</strong>
+      <p>Pick a display name to sit at the board and make your first move.</p>
+      <div className="fw-join-link">
+        <input
+          autoFocus
+          aria-label="Your player name"
+          placeholder="Enter your name"
+          maxLength={32}
+          value={name}
+          onChange={e => setName(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && name.trim() && !busy) void act('join', { name }); }}
+        />
         <button disabled={busy || !name.trim()} onClick={() => void act('join', { name })}>Join game</button>
       </div>
     </div>}
+    {game.status === 'finished' && game.seat && (() => {
+      const opp = game.seat === 'w' ? 'b' : 'w';
+      const oppAsked = game.rematchRequests.includes(opp);
+      const iAsked = game.rematchRequests.includes(game.seat);
+      if (!oppAsked || iAsked) return null;
+      return <div className="fw-invite-box" role="status">
+        <strong>{game.players[opp] || 'Your opponent'} requested a rematch!</strong>
+        <div className="fw-dialog-actions">
+          <button className="fw-primary" disabled={busy} onClick={() => void act('rematch')}>Accept rematch</button>
+          <button className="fw-secondary" onClick={onNewGame}>New invite</button>
+        </div>
+      </div>;
+    })()}
     {error && <p role="alert" className="fw-setup-error">{error}</p>}
     <div className="fw-online-layout">
       <div className="fw-online-board">
