@@ -103,14 +103,14 @@ export function PlaySetupScreen({
         </div>
 
         {/* Mode Switcher */}
-        <div className="inline-flex bg-[#112019] p-1 rounded-xl border border-[#30493c] gap-1">
+        <div className="flex w-full sm:w-[320px] bg-[#112019] p-1 rounded-xl border border-[#30493c] gap-1">
           <button
             aria-pressed={choice === 'bot'}
             onClick={() => {
               setChoice('bot');
               setError('');
             }}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
+            className={`flex-1 min-w-0 px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition ${
               choice === 'bot'
                 ? 'bg-[#a8d58d] text-[#172519] shadow'
                 : 'text-[#c0d0c3] hover:text-white'
@@ -124,7 +124,7 @@ export function PlaySetupScreen({
               setChoice('friend');
               setError('');
             }}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
+            className={`flex-1 min-w-0 px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition ${
               choice === 'friend'
                 ? 'bg-[#a8d58d] text-[#172519] shadow'
                 : 'text-[#c0d0c3] hover:text-white'

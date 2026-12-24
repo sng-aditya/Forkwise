@@ -1,12 +1,9 @@
 import React, { useState } from 'react';
 import { Cpu, RotateCcw, Sliders } from 'lucide-react';
+import type { AppScreen, BoardTheme, PieceTheme, SoundPack, UserPreferences } from '../types/chess';
 import {
   DEFAULT_CLASSIFICATION_RULES,
   DEFAULT_ENGINE_CONFIG,
-  type BoardTheme,
-  type PieceTheme,
-  type SoundPack,
-  type UserPreferences,
 } from '../types/chess';
 import { PIECE_THEMES, ChessPiece } from '../utils/chessPieces';
 import { SOUND_PACKS, soundEngine } from '../utils/sound';
@@ -15,11 +12,13 @@ import { BOARD_THEMES } from './ChessBoard';
 interface SettingsScreenProps {
   preferences: UserPreferences;
   onUpdatePreferences: (next: UserPreferences) => void;
+  onNavigate?: (screen: AppScreen) => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   preferences,
   onUpdatePreferences,
+  onNavigate,
 }) => {
   const { engineConfig, classificationRules } = preferences;
   const [section, setSection] = useState<'appearance' | 'engine' | 'rules'>('appearance');
@@ -39,19 +38,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
-    <div className="max-w-[960px] mx-auto px-4 py-6 flex flex-col gap-5">
+    <div className="w-full min-w-0 max-w-[960px] mx-auto px-4 py-6 flex flex-col gap-5 overflow-x-hidden">
       <h2 className="text-xl font-bold text-white flex items-center gap-2">
         <Sliders className="w-5 h-5 text-emerald-400" />
-        Settings
+        Profile & Settings
       </h2>
-      <div className="fw-settings-tabs" aria-label="Settings sections">
-        {([['appearance', 'Appearance & audio'], ['engine', 'Engine'], ['rules', 'Move classification']] as const).map(([id, label]) =>
-          <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>
+      <div className="fw-settings-tabs overflow-x-auto flex-nowrap sm:flex-wrap" aria-label="Settings sections">
+        {([['appearance', 'Appearance'], ['engine', 'Engine'], ['rules', 'Rules']] as const).map(([id, label]) =>
+          <button key={id} className="shrink-0 whitespace-nowrap" aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>
         )}
       </div>
 
       {/* Board & Appearance */}
-      {section === 'appearance' && <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-4">
+      {section === 'appearance' && <div className="w-full min-w-0 bg-slate-900/80 border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-white">Board, Pieces & Audio</h3>
           <span className="text-[11px] text-slate-400">
@@ -100,14 +99,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-          <label className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-1.5 min-w-0">
             <span className="text-slate-400">Board Theme</span>
             <select
               value={preferences.boardTheme}
               onChange={(e) =>
                 onUpdatePreferences({ ...preferences, boardTheme: e.target.value as BoardTheme })
               }
-              className="bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
+              className="w-full min-w-0 bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
             >
               {Object.entries(BOARD_THEMES).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -117,24 +116,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-1.5 min-w-0">
             <span className="text-slate-400">Piece Style</span>
             <select
               value={preferences.pieceTheme}
               onChange={(e) =>
                 onUpdatePreferences({ ...preferences, pieceTheme: e.target.value as PieceTheme })
               }
-              className="bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
+              className="w-full min-w-0 bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
             >
               {Object.entries(PIECE_THEMES).map(([k, v]) => (
                 <option key={k} value={k}>
-                  {v.name} — {v.desc}
+                  {v.name}
                 </option>
               ))}
             </select>
           </label>
 
-          <label className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-1.5 min-w-0">
             <span className="text-slate-400">Default Orientation</span>
             <select
               value={preferences.defaultOrientation}
@@ -144,16 +143,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   defaultOrientation: e.target.value as 'w' | 'b',
                 })
               }
-              className="bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
+              className="w-full min-w-0 bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
             >
               <option value="w">White at Bottom</option>
               <option value="b">Black at Bottom</option>
             </select>
           </label>
 
-          <label className="flex flex-col gap-1.5">
+          <label className="flex flex-col gap-1.5 min-w-0">
             <span className="text-slate-400">Sound Pack</span>
-            <div className="flex gap-2">
+            <div className="flex gap-2 min-w-0">
               <select
                 value={preferences.soundPack || 'classic'}
                 onChange={(e) => {
@@ -162,11 +161,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   soundEngine.playCapture();
                   onUpdatePreferences({ ...preferences, soundPack: nextPack });
                 }}
-                className="flex-1 bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
+                className="flex-1 min-w-0 w-full bg-slate-950 border border-white/15 rounded-lg px-3 py-2 text-white"
               >
                 {Object.entries(SOUND_PACKS).map(([k, v]) => (
                   <option key={k} value={k}>
-                    {v.name} — {v.desc}
+                    {v.name}
                   </option>
                 ))}
               </select>
@@ -348,6 +347,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </label>
         </div>
       </div>}
+
+      {/* About & Privacy inside Profile (since footer is hidden on mobile/PWA) */}
+      {onNavigate && (
+        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-4 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('about')}
+            className="w-full py-2.5 px-3 rounded-xl bg-slate-950/60 hover:bg-slate-800 border border-white/5 text-left text-xs font-semibold text-slate-200 cursor-pointer transition"
+          >
+            About Us
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('privacy')}
+            className="w-full py-2.5 px-3 rounded-xl bg-slate-950/60 hover:bg-slate-800 border border-white/5 text-left text-xs font-semibold text-slate-200 cursor-pointer transition"
+          >
+            Privacy Policy
+          </button>
+        </div>
+      )}
     </div>
   );
 };

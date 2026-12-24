@@ -38,9 +38,8 @@ const Y = v.lazy(() => import("./components/AnalyseGameScreen").then(m => ({ def
 const Ed = v.lazy(() => import("./components/TrainingScreen").then(m => ({ default: m.TrainingScreen })));
 
 const SCREEN_TO_PATH = {
-	landing: "/",
+	"play-setup": "/",
 	dashboard: "/dashboard",
-	"play-setup": "/play",
 	play: "/play/live",
 	online: "/play/online",
 	analyse: "/analyse",
@@ -64,7 +63,8 @@ function initialScreenFromUrl(hasOnlineId) {
 	const rawPath = window.location.pathname ?? (window.location.href ? new URL(window.location.href).pathname : "/");
 	const p = rawPath.replace(/\/+$/, "") || "/";
 	if (p.startsWith("/position/")) return "analysis";
-	return PATH_TO_SCREEN[p] || "landing";
+	if (p === "/" || p === "/play") return "play-setup";
+	return PATH_TO_SCREEN[p] || "play-setup";
 }
 export function App() {
 	let [onlineId, setOnlineId] = v.useState(() => gameIdFromUrl(window.location.href));
@@ -711,7 +711,7 @@ export function App() {
 		});
 	}, ur = (e) => `w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer ${e ? `bg-emerald-600 text-white shadow` : `text-slate-300 hover:text-white hover:bg-slate-800/80`}`, dr = (e) => `flex-1 py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${e ? `text-emerald-400` : `text-slate-400 hover:text-white`}`, fr = V.themeMode === `light`;
 	return J.jsxs(`div`, {
-		className: `fw-app min-h-screen bg-[#0b1120] text-slate-100 flex ${o === `landing` ? `fw-home-shell` : ``} ${fr ? `forkwise-light` : ``}`,
+		className: `fw-app min-h-screen w-full overflow-x-hidden bg-[#0b1120] text-slate-100 flex ${o === `landing` ? `fw-home-shell` : ``} ${fr ? `forkwise-light` : ``}`,
 		children: [
 			J.jsx(`a`, {
 				className: `fw-skip-link`,
@@ -721,7 +721,7 @@ export function App() {
 			!u && J.jsxs(`aside`, {
 				className: `hidden lg:flex w-60 shrink-0 flex-col bg-slate-950 border-r border-white/10 sticky top-0 h-screen z-30`,
 				children: [J.jsxs(`button`, {
-					onClick: () => s(`landing`),
+					onClick: () => safeNav(`play-setup`),
 					className: `p-4 border-b border-white/10 flex items-center gap-2.5 cursor-pointer text-left`,
 					children: [J.jsx(`div`, {
 						className: `w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center shadow`,
@@ -743,11 +743,6 @@ export function App() {
 						J.jsx(`div`, {
 							className: `fw-nav-label`,
 							children: `WORKSPACE`
-						}),
-						J.jsxs(`button`, {
-							onClick: () => safeNav(`landing`),
-							className: ur(o === `landing`),
-							children: [J.jsx(_r, { className: `w-4 h-4` }), `Home`]
 						}),
 						J.jsxs(`button`, {
 							onClick: () => safeNav("play-setup"),
@@ -800,14 +795,14 @@ export function App() {
 				className: `flex-1 flex flex-col min-w-0 ${Et ? `h-[100dvh] overflow-hidden lg:h-auto lg:overflow-visible pb-[58px] lg:pb-0` : `pb-16 lg:pb-0`}`,
 				children: [
 					!u && J.jsx(`header`, {
-						className: `border-b border-white/10 bg-slate-950 relative z-40`,
+						className: `sticky top-0 w-full shrink-0 border-b border-white/10 bg-slate-950 z-40`,
 						children: J.jsxs(`div`, {
 							className: `max-w-[1360px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-2`,
 							children: [
 								J.jsx(`div`, {
 									className: `flex items-center gap-2 lg:hidden`,
 									children: J.jsxs(`button`, {
-										onClick: () => s(`landing`),
+										onClick: () => safeNav(`play-setup`),
 										className: `flex items-center gap-2 cursor-pointer`,
 										children: [J.jsx(`div`, {
 											className: `w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center`,
@@ -1039,7 +1034,8 @@ export function App() {
 					}),
 					o === `settings` && J.jsx(bd, {
 						preferences: V,
-						onUpdatePreferences: _t
+						onUpdatePreferences: _t,
+						onNavigate: s
 					}),
 					Et && J.jsxs(`main`, {
 						className: `fw-board-stage flex-1 min-h-0 max-w-[1360px] w-full mx-auto px-1.5 py-1.5 lg:px-4 lg:py-5 flex flex-col justify-center lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start`,
@@ -1193,7 +1189,7 @@ export function App() {
 										J.jsxs(`button`, {
 											onClick: () => { setMobileDrawer(null); safeNav("play-setup"); },
 											className: `w-full py-2.5 px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/30 text-sm font-semibold text-emerald-300 flex items-center gap-2 cursor-pointer`,
-											children: [J.jsx(fi, { className: `w-4 h-4` }), `New Game`]
+											children: [J.jsx(fi, { className: `w-4 h-4` }), `End Game`]
 										}, `opt-new`)
 									] : [
 										J.jsxs(`button`, {
@@ -1462,10 +1458,10 @@ export function App() {
 							]
 						})]
 					}),
-					o === "about" && J.jsx(AboutUsPage, { onBack: () => s("landing") }),
-					o === "privacy" && J.jsx(PrivacyPolicyPage, { onBack: () => s("landing") }),
+					o === "about" && J.jsx(AboutUsPage, { onBack: () => s("play-setup") }),
+					o === "privacy" && J.jsx(PrivacyPolicyPage, { onBack: () => s("play-setup") }),
 					!u && J.jsxs("footer", {
-						className: `${Et ? `hidden lg:flex` : `flex`} mt-auto border-t border-white/10 px-6 py-4 flex-wrap items-center justify-between gap-3 text-xs text-slate-400`,
+						className: `hidden lg:flex mt-auto border-t border-white/10 px-6 py-4 flex-wrap items-center justify-between gap-3 text-xs text-slate-400`,
 						children: [
 							J.jsx("span", { children: `© ${new Date().getFullYear()} Forkwise — Chess Analysis & Improvement` }),
 							J.jsxs("div", {

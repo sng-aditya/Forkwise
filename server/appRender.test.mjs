@@ -20,7 +20,7 @@ test('the application renders its home and invite entry points', async () => {
   try {
     const { App } = await server.ssrLoadModule('/src/RecoveredApp.jsx');
     const home = renderToString(createElement(App));
-    assert.match(home, /Get stronger/);
+    assert.match(home, /Play Chess/);
     globalThis.window.location.href = 'http://localhost:5173/?game=12345678-1234-1234-1234-123456789abc';
     const invite = renderToString(createElement(App));
     assert.match(invite, /Shared game/);
