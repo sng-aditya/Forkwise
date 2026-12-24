@@ -1,14 +1,14 @@
 /* Shared visual system */
 .fw-app {
-  --page: #151917;
-  --surface: #1e2421;
-  --surface-raised: #282f2b;
-  --surface-inset: #181d1a;
-  --line: #343d37;
-  --text: #edf0eb;
-  --muted: #a8b3aa;
+  --page: #111815;
+  --surface: #1b2520;
+  --surface-raised: #28372d;
+  --surface-inset: #151e19;
+  --line: #34443a;
+  --text: #f2f4ec;
+  --muted: #b4c2b7;
   --subtle: #86938a;
-  --accent: #afd197;
+  --accent: #a8d58d;
   --accent-hover: #c2dfaa;
   --on-accent: #192318;
   --accent-soft: #2b3b2d;
@@ -491,6 +491,12 @@
 .fw-online-side { display: grid; gap: 10px; }
 .fw-invite-box { margin-bottom: 16px; display: grid; gap: 8px; }
 .fw-online-moves > div { display: flex; flex-wrap: wrap; gap: 8px 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.fw-online-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fw-online-controls-toggle, .fw-online-controls-close { display: none !important; }
+#workspace-content:has(.fw-online-active) > footer { display: none !important; }
+@media (min-width: 1024px) {
+  .fw-online-active .fw-online-board { width: min(100%, max(160px, calc(100dvh - 425px))); }
+}
 .fw-current-game { display: grid; gap: 7px; }
 .fw-captured-pieces { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; min-height: 22px; }
 .fw-captured-piece { width: 22px; height: 22px; flex: 0 0 22px; }
@@ -505,5 +511,105 @@
   .fw-play-choices { gap: 8px; }
   .fw-play-choices button { padding: 10px; gap: 7px; }
   .fw-join-link { flex-wrap: wrap; }
+}
+
+/* Board and control sizing */
+.fw-app { --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; }
+.fw-board-stage > div:first-child > div {
+  width: min(100%, calc(100dvh - 245px));
+  max-width: 740px;
+}
+.fw-board-stage .aspect-square { max-width: none; }
+#workspace-content:has(.fw-board-stage) > footer { display: none !important; }
+.fw-app [data-square]:focus-visible {
+  outline: 3px solid #18231a;
+  outline-offset: -4px;
+  z-index: 2;
+}
+.fw-play-setup > div:first-child > .inline-flex { flex-wrap: wrap; }
+.fw-play-setup button { min-height: 44px; }
+.fw-loading { padding: 24px; color: var(--muted, #b4c2b7); }
+.fw-setup-error, [role="alert"] { overflow-wrap: anywhere; }
+.fw-empty-state { max-width: 540px; margin-inline: auto; }
+.fw-empty-state p { font-size: 15px; line-height: 1.55; color: var(--muted); }
+.fw-empty-state button { min-height: 44px; }
+@media (min-width: 1024px) {
+  .fw-board-stage { align-items: start; }
+}
+@media (max-width: 1023px) {
+  html:has(.fw-board-stage), body:has(.fw-board-stage) { scrollbar-gutter: auto; }
+  .fw-board-stage { padding-inline: 0; }
+  .fw-board-stage > div:first-child > div { width: min(100%, calc(100dvh - 220px)); }
+  .fw-board-stage .fw-annotation-tools { padding-inline: 8px; }
+  .fw-app:has(.fw-online-active) .mobile-bottom-nav,
+  #workspace-content:has(.fw-online-active) > footer { display: none !important; }
+  #workspace-content:has(.fw-online-active) { padding-bottom: 0; }
+  .fw-online-active { width: 100%; padding: 8px; }
+  .fw-online-active .fw-online-heading { margin-bottom: 8px; }
+  .fw-online-active .fw-online-heading h1 { font-size: 22px; }
+  .fw-online-active .fw-online-layout { display: block; }
+  .fw-online-active .fw-online-board { width: min(100%, max(120px, calc(100dvh - 240px))); margin-inline: auto; }
+  .fw-online-active .fw-online-controls-toggle,
+  .fw-online-active .fw-online-controls-close { display: inline-flex !important; }
+  .fw-online-active .fw-online-side {
+    display: none;
+    position: fixed;
+    inset: auto 8px 8px;
+    z-index: 45;
+    max-height: 65dvh;
+    overflow-y: auto;
+    box-shadow: 0 12px 40px #0008;
+  }
+  .fw-online-active .fw-online-side.is-open { display: grid; }
+}
+@media (max-width: 480px) {
+  .fw-play-setup > div:first-child > .inline-flex { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 4px; }
+  .fw-play-setup > div:first-child > .inline-flex button { padding-inline: 5px; justify-content: center; text-align: center; }
+  .fw-play-setup > div:first-child > .inline-flex button svg { display: none; }
+  .fw-play-setup .grid.grid-cols-2 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
+  .fw-online-active .fw-online-heading { justify-content: flex-end; }
+  .fw-online-active .fw-online-heading > div:first-child { display: none; }
+  .fw-online-active .fw-online-board {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(80px, calc(100dvh - 190px)) minmax(0, 1fr);
+    gap: 4px;
+    align-items: center;
+  }
+  .fw-online-active .fw-online-board > .fw-online-player:first-child { grid-column: 1; grid-row: 1; }
+  .fw-online-active .fw-online-board > .aspect-square { grid-column: 2; grid-row: 1; }
+  .fw-online-active .fw-online-board > .fw-online-player:last-child { grid-column: 3; grid-row: 1; }
+  .fw-online-active .fw-online-board > .fw-annotation-tools { grid-column: 1 / -1; }
+  #workspace-content:has(.fw-board-stage) > header > div { padding-block: 2px; }
+  .fw-board-stage { padding-block: 2px; }
+  .fw-board-stage > div:first-child > div {
+    width: 100%;
+    max-width: none;
+  }
+  .fw-board-stage > div:first-child > div > .flex-1 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(80px, calc(100dvh - 115px)) minmax(0, 1fr);
+    align-items: center;
+    gap: 5px;
+  }
+  .fw-board-stage > div:first-child > div > .flex-1 > .relative { grid-column: 2; grid-row: 1; }
+  .fw-board-stage > div:first-child > div > .flex-1 > :first-child { grid-column: 1; grid-row: 1; }
+  .fw-board-stage > div:first-child > div > .flex-1 > :last-child { grid-column: 3; grid-row: 1; }
+  .fw-board-stage .fw-annotation-tools span { display: none; }
+}
+@media (max-width: 1023px) and (orientation: landscape) and (max-height: 300px) {
+  #workspace-content:has(.fw-online-active) > header { display: none; }
+  .fw-online-active { padding-block: 3px; }
+  .fw-online-active .fw-online-heading-actions button { min-height: 34px; padding-block: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-app *, .fw-app *::before, .fw-app *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 

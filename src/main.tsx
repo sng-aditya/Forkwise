@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import './design-system.css';
@@ -14,7 +14,9 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      <Suspense fallback={<div role="status" className="fw-loading">Loading Forkwise…</div>}>
+        <App />
+      </Suspense>
     </ErrorBoundary>
   </StrictMode>
 );

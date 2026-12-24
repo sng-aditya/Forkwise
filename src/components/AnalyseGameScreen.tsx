@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { FileUp, Grid3X3, Image as ImageIcon, Sparkles, Upload } from 'lucide-react';
+import { ClipboardPaste, FileUp, Grid3X3, Image as ImageIcon, Sparkles, Upload } from 'lucide-react';
 import type { SavedPositionRecord } from '../services/positionStore';
 import type { BoardTheme, PieceTheme } from '../types/chess';
+import { parseSinglePgnWithReason } from '../utils/pgnTools';
 import { ImageToAnalysisScreen } from './ImageToAnalysisScreen';
 
 interface AnalyseGameScreenProps {
@@ -61,13 +62,29 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
   };
 
   const handlePasteSubmit = () => {
-    if (!pasteText.trim()) return;
-    const ok = onImportPgnOrFen(pasteText.trim());
+    const trimmed = pasteText.trim();
+    if (!trimmed) return;
+    const ok = onImportPgnOrFen(trimmed);
     if (!ok) {
-      setError('Invalid PGN or FEN notation. Please verify and try again.');
+      const diag = parseSinglePgnWithReason(trimmed);
+      setError(diag.error || 'Invalid PGN or FEN notation. Please verify and try again.');
     } else {
       setError('');
       setPasteText('');
+    }
+  };
+
+  const handleClipboardPaste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setError('Your clipboard is empty. Copy a PGN or FEN first.');
+        return;
+      }
+      setPasteText(text);
+      setError('');
+    } catch {
+      setError('Clipboard access was blocked. Press Ctrl+V inside the text box instead.');
     }
   };
 
@@ -184,10 +201,23 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
 
       {/* Paste box */}
       <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-3">
-        <label className="text-sm font-bold text-white">Paste PGN Notation or FEN String</label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="text-sm font-bold text-white">Paste PGN Notation or FEN String</label>
+          <button
+            type="button"
+            onClick={() => void handleClipboardPaste()}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <ClipboardPaste className="w-3.5 h-3.5" />
+            Paste from Clipboard
+          </button>
+        </div>
         <textarea
           value={pasteText}
-          onChange={(e) => setPasteText(e.target.value)}
+          onChange={(e) => {
+            setPasteText(e.target.value);
+            if (error) setError('');
+          }}
           rows={6}
           placeholder={`[Event "Casual Game"]\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ...`}
           className="w-full bg-slate-950 border border-white/15 rounded-xl p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"

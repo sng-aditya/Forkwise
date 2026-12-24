@@ -50,12 +50,26 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
   const [flipped, setFlipped] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [dismissed, setDismissed] = useState<number | null>(null);
+  const [showEndModal, setShowEndModal] = useState(false);
   const [confirmResign, setConfirmResign] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [queued, setQueued] = useState<{ from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' } | null>(null);
   const generation = useRef(0);
   const busyRef = useRef(false);
   const session = useRef(readGameSession(id));
   const game = snapshot?.game;
+
+  // Delay the finish modal slightly after checkmate/stalemate/draw so players can see the final move
+  useEffect(() => {
+    if (!game || game.status !== 'finished') {
+      setShowEndModal(false);
+      return;
+    }
+    const instant = ['Resignation', 'Time expired', 'Draw by agreement'].includes(game.reason || '');
+    const delay = instant ? 200 : 1400;
+    const timer = window.setTimeout(() => setShowEndModal(true), delay);
+    return () => window.clearTimeout(timer);
+  }, [game?.status, game?.number, game?.reason]);
 
   useEffect(() => {
     let alive = true;
@@ -120,7 +134,9 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
   const review = () => {
     if (!game) return;
     const chess = new Chess();
-    chess.header('White', game.players.w || 'White', 'Black', game.players.b || 'Black', 'Result', game.result);
+    chess.setHeader('White', game.players.w || 'White');
+    chess.setHeader('Black', game.players.b || 'Black');
+    chess.setHeader('Result', game.result);
     for (const move of game.moves) chess.move(move);
     onReview(chess.pgn());
   };
@@ -143,10 +159,14 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
   if (!game) return <div className="fw-online-page"><h1>Shared game</h1><p role="status">{error || 'Loading game…'}</p><button onClick={onNewGame}>Back to play</button></div>;
   const bottom = orientation as 'w' | 'b';
   const top = bottom === 'w' ? 'b' : 'w';
-  return <div className="fw-online-page">
+  return <div className={`fw-online-page ${game.status === 'active' ? 'fw-online-active' : ''}`}>
     <div className="fw-online-heading"><div><h1>Friend game</h1>
       <p>{game.status === 'waiting' ? 'Waiting for your opponent' : game.status === 'finished' ? game.reason : 'Game in progress'}</p>
-    </div><button onClick={() => setFlipped(v => !v)}><RotateCw size={17} /> Flip board</button></div>
+    </div><div className="fw-online-heading-actions">
+      <button onClick={() => setFlipped(v => !v)}><RotateCw size={17} /> Flip board</button>
+      {game.status === 'active' && <button className="fw-online-controls-toggle" aria-expanded={controlsOpen}
+        onClick={() => setControlsOpen(v => !v)}>Controls</button>}
+    </div></div>
     {game.status === 'waiting' && game.seat && <div className="fw-invite-box">
       <strong>Invite your friend</strong><p>Share this link. The clock starts when they join.</p>
       <div className="fw-join-link"><input readOnly aria-label="Game invite link" value={gameInviteUrl(id)} onFocus={e => e.target.select()} />
@@ -169,13 +189,18 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
           showAnnotationTools onMove={sendMove}
           lastMove={(() => {
             if (!game.moves.length) return null;
-            const chess = new Chess();
-            const move = game.moves.map(san => chess.move(san)).at(-1);
-            return move ? { from: move.from, to: move.to } : null;
+            try {
+              const chess = new Chess();
+              const move = game.moves.map(san => chess.move(san)).at(-1);
+              return move ? { from: move.from, to: move.to } : null;
+            } catch {
+              return null;
+            }
           })()} />
         {playerBar(bottom)}
       </div>
-      <div className="fw-online-side">
+      <div className={`fw-online-side ${controlsOpen ? 'is-open' : ''}`}>
+        {game.status === 'active' && <button className="fw-online-controls-close" onClick={() => setControlsOpen(false)}>Close controls</button>}
         <h2>Game controls</h2>
         <p>{game.initialSeconds ? `${game.initialSeconds / 60} + ${game.incrementSeconds}` : 'Unlimited'} · Game {game.number}</p>
         {queued && <button onClick={() => setQueued(null)}>Cancel premove</button>}
@@ -192,13 +217,14 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
         </>}
         {game.status === 'finished' && <button onClick={() => setDismissed(null)}>View result</button>}
         {game.moves.length > 0 && <button onClick={review}>Review game</button>}
+        {game.status === 'active' && <button onClick={onNewGame}>Back to play setup</button>}
         <div className="fw-online-moves"><h3>Moves</h3>
           <div>{Array.from({ length: Math.ceil(game.moves.length / 2) }, (_, i) =>
             <span key={i}>{i + 1}. {game.moves[i * 2]} {game.moves[i * 2 + 1] || ''}</span>)}</div>
         </div>
       </div>
     </div>
-    {game.status === 'finished' && dismissed !== game.number && <ResultDialog game={game} busy={busy}
+    {game.status === 'finished' && showEndModal && dismissed !== game.number && <ResultDialog game={game} busy={busy}
       onDismiss={() => setDismissed(game.number)} onRematch={() => void act('rematch')} onNewGame={onNewGame} onReview={review} />}
   </div>;
 }

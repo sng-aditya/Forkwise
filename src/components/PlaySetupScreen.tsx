@@ -27,9 +27,11 @@ export function PlaySetupScreen({
   defaultTime,
   defaultName,
   onStartBot,
+  onStartLocal,
   onOnline,
 }: Props) {
-  const [choice, setChoice] = useState<'bot' | 'friend'>('bot');
+  const [choice, setChoice] = useState<'bot' | 'friend' | 'local'>('bot');
+  const [autoFlip, setAutoFlip] = useState(true);
   const [bot, setBot] = useState(defaultBot);
   const [time, setTime] = useState(defaultTime);
   const [color, setColor] = useState<'w' | 'b' | 'random'>('w');
@@ -85,7 +87,7 @@ export function PlaySetupScreen({
   };
 
   return (
-    <div className="max-w-[1180px] w-full mx-auto px-4 md:px-6 py-7 flex flex-col gap-6">
+    <div className="fw-play-setup max-w-[1180px] w-full mx-auto px-4 md:px-6 py-7 flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -98,13 +100,14 @@ export function PlaySetupScreen({
           <p className="text-sm text-[#9bae9e] mt-1">
             {choice === 'bot'
               ? 'Challenge a bot at your skill level.'
-              : 'Create a shareable link and play a friend online.'}
+              : choice === 'local' ? 'Play together on this device.' : 'Create a shareable link and play a friend online.'}
           </p>
         </div>
 
         {/* Mode Switcher */}
         <div className="inline-flex bg-[#112019] p-1 rounded-xl border border-[#30493c] gap-1">
           <button
+            aria-pressed={choice === 'bot'}
             onClick={() => {
               setChoice('bot');
               setError('');
@@ -118,6 +121,12 @@ export function PlaySetupScreen({
             <Play size={15} /> Play Bot
           </button>
           <button
+            aria-pressed={choice === 'local'}
+            onClick={() => { setChoice('local'); setError(''); }}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold ${choice === 'local' ? 'bg-[#a8d58d] text-[#172519]' : 'text-[#c0d0c3]'}`}
+          >Local two-player</button>
+          <button
+            aria-pressed={choice === 'friend'}
             onClick={() => {
               setChoice('friend');
               setError('');
@@ -154,6 +163,7 @@ export function PlaySetupScreen({
                   return (
                     <button
                       key={b.id}
+                      aria-pressed={active}
                       onClick={() => setBot(b)}
                       className={`p-3 rounded-xl border flex flex-col items-center text-center gap-1.5 cursor-pointer transition ${
                         active
@@ -170,6 +180,15 @@ export function PlaySetupScreen({
                 })}
               </div>
             </>
+          ) : choice === 'local' ? (
+            <div className="flex flex-col gap-4">
+              <h2 className="text-base font-semibold">Pass &amp; play</h2>
+              <p className="text-sm text-[#b4c2b7]">Take turns on the same board.</p>
+              <label className="flex items-center gap-3 min-h-11">
+                <input type="checkbox" checked={autoFlip} onChange={e => setAutoFlip(e.target.checked)} />
+                Flip the board after each move
+              </label>
+            </div>
           ) : (
             <div className="flex flex-col gap-4">
               <div>
@@ -217,7 +236,7 @@ export function PlaySetupScreen({
 
         {/* Right Column: Launch Panel (Time Control ONLY for Friend links) */}
         <div className="lg:col-span-5 bg-[#17251e] border border-[#2e4036] rounded-2xl p-5 flex flex-col gap-4">
-          {choice === 'friend' && (
+          {choice !== 'bot' && (
             <>
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-[#f4f1df]">Time Control</h2>
@@ -310,7 +329,7 @@ export function PlaySetupScreen({
             </div>
           )}
 
-          <div className={`flex flex-col gap-1.5 ${choice === 'friend' ? 'pt-2 border-t border-[#2e4036]' : ''}`}>
+          {choice !== 'local' && <div className={`flex flex-col gap-1.5 ${choice === 'friend' ? 'pt-2 border-t border-[#2e4036]' : ''}`}>
             <span className="text-xs font-semibold text-[#9bae9e]">Play As</span>
             <div className="grid grid-cols-3 gap-1.5">
               {([
@@ -320,6 +339,7 @@ export function PlaySetupScreen({
               ] as const).map(([val, label]) => (
                 <button
                   key={val}
+                  aria-pressed={color === val}
                   onClick={() => setColor(val)}
                   className={`py-2 rounded-lg text-xs font-semibold border cursor-pointer transition ${
                     color === val
@@ -331,7 +351,7 @@ export function PlaySetupScreen({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           {error && (
             <p role="alert" className="text-xs text-red-400">
@@ -344,12 +364,14 @@ export function PlaySetupScreen({
             onClick={() =>
               choice === 'bot'
                 ? onStartBot(bot, color, UNLIMITED_TIME)
+                : choice === 'local' ? onStartLocal(selectedTime, autoFlip)
                 : void create()
             }
             className="w-full py-3 mt-1 rounded-xl bg-[#a8d58d] hover:bg-[#bee7a3] text-[#172519] text-sm font-bold cursor-pointer transition shadow-md disabled:opacity-50"
           >
             {choice === 'bot'
               ? `Play vs ${bot.name} (${bot.elo})`
+              : choice === 'local' ? 'Start local game'
               : busy
                 ? 'Creating Link…'
                 : 'Create Game Link'}

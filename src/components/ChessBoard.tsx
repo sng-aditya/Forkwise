@@ -123,6 +123,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const prevPiecesRef = useRef<Map<Square, TrackedPiece>>(new Map());
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [focusSquare, setFocusSquare] = useState<Square>(orientation === 'w' ? 'a8' : 'h1');
   const [pendingPromotion, setPendingPromotion] = useState<{
     from: Square;
     to: Square;
@@ -401,6 +402,34 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const displayRanks = orientation === 'w' ? RANKS : [...RANKS].reverse();
   const displayFiles = orientation === 'w' ? FILES : [...FILES].reverse();
 
+  const handleSquareKey = (event: React.KeyboardEvent, square: Square, row: number, col: number) => {
+    const offsets: Record<string, [number, number]> = {
+      ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0],
+    };
+    if (event.key in offsets) {
+      event.preventDefault();
+      event.stopPropagation();
+      const [dr, dc] = offsets[event.key];
+      const r = Math.max(0, Math.min(7, row + dr));
+      const c = Math.max(0, Math.min(7, col + dc));
+      const next = (displayFiles[c] + displayRanks[r]) as Square;
+      setFocusSquare(next);
+      boardRef.current?.querySelector<HTMLElement>(`[data-square="${next}"]`)?.focus();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!interactive || pendingPromotion) return;
+      if (selectedSquare && legalTargets.has(square)) {
+        tryExecuteMove(selectedSquare, square);
+      } else {
+        const piece = chess.get(square);
+        setSelectedSquare(piece && canControlPiece(piece.color) && selectedSquare !== square ? square : null);
+      }
+    } else if (event.key === 'Escape') {
+      setSelectedSquare(null);
+    }
+  };
+
   const activeArrow = hintArrow || bestMoveArrow;
   const arrowColor = hintArrow ? '#38bdf8' : '#10b981';
 
@@ -471,6 +500,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       {/* Square Grid */}
       <div
         ref={boardRef}
+        role="group"
+        aria-label="Chessboard. Use arrow keys to navigate and Enter to select or move."
         className="grid grid-cols-8 grid-rows-8 w-full h-full touch-none"
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -497,6 +528,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             return (
               <div
                 key={sq}
+                data-square={sq}
+                role="button"
+                tabIndex={interactive && focusSquare === sq ? 0 : -1}
+                aria-label={`${sq}, ${piece ? (piece.color === 'w' ? 'white ' : 'black ') + ({ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }[piece.type]) : 'empty'}${isLegalTarget ? ', legal move' : ''}${isCheckSquare ? ', check' : ''}`}
+                aria-pressed={isSelected}
+                onFocus={() => setFocusSquare(sq)}
+                onKeyDown={e => handleSquareKey(e, sq, rIdx, fIdx)}
                 onPointerDown={(e) => handlePointerDown(e, sq)}
                 style={{ backgroundColor: isLight ? themeColors.light : themeColors.dark }}
                 className="relative flex items-center justify-center cursor-pointer"

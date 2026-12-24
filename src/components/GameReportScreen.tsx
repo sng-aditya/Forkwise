@@ -16,6 +16,7 @@ interface GameReportScreenProps {
   };
   onJumpToPly: (ply: number) => void;
   onReanalyze: () => void;
+  onGoAnalyse: () => void;
 }
 
 const ALL_CLASSES: MoveClassification[] = [
@@ -37,17 +38,19 @@ export const GameReportScreen: React.FC<GameReportScreenProps> = ({
   gameMeta,
   onJumpToPly,
   onReanalyze,
+  onGoAnalyse,
 }) => {
   if (!summary) {
     return (
       <div className="max-w-[960px] mx-auto px-4 py-12 text-center">
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-8 flex flex-col items-center gap-3">
+        <div className="fw-empty-state bg-slate-900/80 border border-white/10 rounded-2xl p-8 flex flex-col items-center gap-3">
           <Sparkles className="w-8 h-8 text-amber-400" />
           <h2 className="text-lg font-bold text-white">No Game Report Available Yet</h2>
           <p className="text-xs text-slate-400 max-w-md">
             Import a PGN or play a game and run Full Game Analysis to generate accuracy, phase
             performance, and move classification reports.
           </p>
+          <button className="fw-primary" onClick={onGoAnalyse}>Analyse a game</button>
         </div>
       </div>
     );

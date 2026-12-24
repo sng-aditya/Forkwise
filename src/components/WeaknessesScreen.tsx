@@ -22,7 +22,7 @@ export const WeaknessesScreen: React.FC<WeaknessesScreenProps> = ({
   if (insights.length === 0) {
     return (
       <div className="max-w-[900px] mx-auto px-4 py-12 text-center">
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-10 flex flex-col items-center gap-3">
+        <div className="fw-empty-state bg-slate-900/80 border border-white/10 rounded-2xl p-10 flex flex-col items-center gap-3">
           <Target className="w-10 h-10 text-emerald-400" />
           <h2 className="text-lg font-bold text-white">No Weakness Data Yet</h2>
           <p className="text-xs text-slate-400 max-w-md">

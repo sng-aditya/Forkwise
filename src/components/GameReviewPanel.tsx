@@ -23,6 +23,7 @@ import type {
   MoveClassification,
 } from '../types/chess';
 import { formatExplanationByLevel, getMoveLearningTip } from '../utils/insights';
+import { parseSinglePgnWithReason } from '../utils/pgnTools';
 import { EvalGraph } from './EvalGraph';
 import { MoveTimeline } from './MoveTimeline';
 
@@ -125,13 +126,19 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
     summary && currentPly > 0 ? summary.moves[currentPly - 1] : undefined;
 
   const handleImport = () => {
-    const ok = onImportPgnOrFen(importText.trim());
+    const trimmed = importText.trim();
+    if (!trimmed) {
+      setImportError('Paste a PGN game or FEN position first.');
+      return;
+    }
+    const ok = onImportPgnOrFen(trimmed);
     if (ok) {
       setShowImport(false);
       setImportText('');
       setImportError('');
     } else {
-      setImportError('Invalid PGN or FEN string.');
+      const diag = parseSinglePgnWithReason(trimmed);
+      setImportError(diag.error || 'Invalid PGN or FEN string.');
     }
   };
 
