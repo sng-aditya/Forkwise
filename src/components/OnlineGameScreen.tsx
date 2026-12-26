@@ -4,7 +4,9 @@ import { Copy, RotateCw, X } from 'lucide-react';
 import { ChessBoard } from './ChessBoard';
 import type { BoardTheme, PieceTheme } from '../types/chess';
 import { playerInitials } from '../utils/playerName';
+import { soundEngine } from '../utils/sound';
 import { gameInviteUrl, gameRequest, readGameSession, saveGameSession, type OnlineGame } from '../services/onlineGames';
+import { isRealtimeConfigured, subscribeToGameChannel, type GameChannelHandle } from '../services/realtime';
 
 interface Props {
   id: string;
@@ -59,8 +61,40 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
   const [queued, setQueued] = useState<{ from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' } | null>(null);
   const generation = useRef(0);
   const busyRef = useRef(false);
+  const prevGameRef = useRef<{ number: number; movesLen: number; status: string } | null>(null);
+  const channelRef = useRef<GameChannelHandle | null>(null);
   const session = useRef(readGameSession(id));
   const game = snapshot?.game;
+
+  // Play crisp sounds whenever a move is made or the game finishes in Play a Friend
+  useEffect(() => {
+    if (!game) return;
+    const prev = prevGameRef.current;
+    prevGameRef.current = { number: game.number, movesLen: game.moves.length, status: game.status };
+    if (!prev || prev.number !== game.number) return;
+
+    if (game.status === 'finished' && prev.status !== 'finished') {
+      const won = !!game.seat && game.result === (game.seat === 'w' ? '1-0' : '0-1');
+      soundEngine.playGameEnd(won);
+      return;
+    }
+
+    if (game.moves.length > prev.movesLen) {
+      try {
+        const chess = new Chess();
+        let last: ReturnType<Chess['move']> | null = null;
+        for (const san of game.moves) last = chess.move(san);
+        if (!last) return;
+        if (chess.isCheck()) soundEngine.playCheck();
+        else if (last.promotion) soundEngine.playPromote();
+        else if (last.flags.includes('k') || last.flags.includes('q')) soundEngine.playCastle();
+        else if (last.captured) soundEngine.playCapture();
+        else soundEngine.playMove();
+      } catch {
+        soundEngine.playMove();
+      }
+    }
+  }, [game]);
 
   // Delay the finish modal slightly after checkmate/stalemate/draw so players can see the final move
   useEffect(() => {
@@ -92,8 +126,18 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
       } finally { pending = false; }
     };
     void poll();
-    const timer = window.setInterval(poll, 900);
-    return () => { alive = false; window.clearInterval(timer); };
+    const channel = subscribeToGameChannel(id, () => {
+      void poll();
+    });
+    channelRef.current = channel;
+    const pollInterval = isRealtimeConfigured ? 5000 : 900;
+    const timer = window.setInterval(poll, pollInterval);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      channel.unsubscribe();
+      channelRef.current = null;
+    };
   }, [id]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250);
@@ -113,6 +157,7 @@ export function OnlineGameScreen({ id, defaultName, boardTheme, pieceTheme, onNe
       }
       setSnapshot({ game: result.game, receivedAt: Date.now() });
       setConfirmResign(false);
+      channelRef.current?.broadcastUpdate(result.game);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not update game.'); }
     finally { busyRef.current = false; setBusy(false); }
   };

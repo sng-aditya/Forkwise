@@ -75,7 +75,7 @@ export function App() {
 	const notifRef = v.useRef(null);
 	const tickerRef = v.useRef(null);
 	const boardToolsRef = v.useRef(null);
-	let [e, t] = v.useState(() => au()), [n, r] = v.useState(() => du(au().id)), [i, a] = v.useState(!1), [o, s] = v.useState(() => initialScreenFromUrl(Boolean(onlineId))), [c, l] = v.useState(`analysis`), [u, d] = v.useState(!1), [f, p] = v.useState(e.preferences.defaultOrientation), [m, h] = v.useState(!1), [g, _] = v.useState(mu[3]), y = g.elo, [b, x] = v.useState(`w`), [S, C] = v.useState(`w`), [w, ee] = v.useState(!1), [T, E] = v.useState(null), [D, te] = v.useState(null), [O, ne] = v.useState(yf[7]), [re, ie] = v.useState(yf[7].initialSeconds), [ae, k] = v.useState(yf[7].initialSeconds), [A, j] = v.useState(() => `game-${Date.now()}`), [oe, se] = v.useState({
+	let [e, t] = v.useState(() => au()), [n, r] = v.useState(() => du(au().id)), [i, a] = v.useState(!1), [o, s] = v.useState(() => initialScreenFromUrl(Boolean(onlineId))), [c, l] = v.useState(`analysis`), [u, d] = v.useState(!1), [f, p] = v.useState(e.preferences.defaultOrientation), [m, h] = v.useState(!1), [g, _] = v.useState(mu[1]), y = g.elo, [b, x] = v.useState(`w`), [S, C] = v.useState(`w`), [w, ee] = v.useState(!1), [T, E] = v.useState(null), [D, te] = v.useState(null), [O, ne] = v.useState(yf[7]), [re, ie] = v.useState(yf[7].initialSeconds), [ae, k] = v.useState(yf[7].initialSeconds), [A, j] = v.useState(() => `game-${Date.now()}`), [oe, se] = v.useState({
 		white: `White`,
 		black: `Black`,
 		event: `Casual Analysis`,

@@ -12,16 +12,9 @@ export interface ChessBot {
 }
 
 export const CHESS_BOTS: ChessBot[] = [
-  { id: 'pip', name: 'Pip', elo: 600, tier: 'Beginner', tagline: 'Just learning the rules', bg: '#0d9488', accent: '#99f6e4', shape: 'pawn' },
-  { id: 'nora', name: 'Nora', elo: 800, tier: 'Beginner', tagline: 'Loves early queen moves', bg: '#0284c7', accent: '#bae6fd', shape: 'owl' },
-  { id: 'milo', name: 'Milo', elo: 1000, tier: 'Casual', tagline: 'Spots simple forks', bg: '#65a30d', accent: '#d9f99d', shape: 'fox' },
-  { id: 'aria', name: 'Aria', elo: 1200, tier: 'Casual', tagline: 'Solid centre control', bg: '#16a34a', accent: '#bbf7d0', shape: 'knight' },
-  { id: 'kavi', name: 'Kavi', elo: 1500, tier: 'Intermediate', tagline: 'Tricky opening traps', bg: '#ca8a04', accent: '#fef08a', shape: 'bishop' },
-  { id: 'elena', name: 'Elena', elo: 1800, tier: 'Club', tagline: 'Sharp tactical defender', bg: '#ea580c', accent: '#fed7aa', shape: 'rook' },
-  { id: 'viktor', name: 'Viktor', elo: 2000, tier: 'Advanced', tagline: 'Patient endgame grinder', bg: '#dc2626', accent: '#fecaca', shape: 'shield' },
-  { id: 'sora', name: 'Sora', elo: 2200, tier: 'Master', tagline: 'Relentless attacking play', bg: '#9333ea', accent: '#e9d5ff', shape: 'queen' },
-  { id: 'marcus', name: 'Marcus', elo: 2500, tier: 'Grandmaster', tagline: 'Deep positional mastery', bg: '#4f46e5', accent: '#c7d2fe', shape: 'king' },
-  { id: 'nova', name: 'Nova', elo: 2850, tier: 'Max', tagline: 'Uncompromising precision', bg: '#0f172a', accent: '#34d399', shape: 'star' },
+  { id: 'pip', name: 'Beginner', elo: 1000, tier: 'Beginner', tagline: 'Casual, learning pace', bg: '#0d9488', accent: '#99f6e4', shape: 'pawn' },
+  { id: 'aria', name: 'Intermediate', elo: 1500, tier: 'Intermediate', tagline: 'Stockfish UCI Elo 1500', bg: '#16a34a', accent: '#bbf7d0', shape: 'knight' },
+  { id: 'nova', name: 'Advanced', elo: 2100, tier: 'Advanced', tagline: 'Stockfish UCI Elo 2100', bg: '#4f46e5', accent: '#c7d2fe', shape: 'king' },
 ];
 
 export const BotAvatar: React.FC<{ bot: ChessBot; className?: string }> = ({

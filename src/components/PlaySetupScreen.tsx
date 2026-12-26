@@ -150,7 +150,7 @@ export function PlaySetupScreen({
                   </strong>
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-3 gap-3">
                 {CHESS_BOTS.map((b) => {
                   const active = bot.id === b.id;
                   return (

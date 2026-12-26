@@ -120,6 +120,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 }) => {
   const boardRef = useRef<HTMLDivElement | null>(null);
   const nextIdRef = useRef(1);
+  const promoBackdropDownRef = useRef(false);
   const prevPiecesRef = useRef<Map<Square, TrackedPiece>>(new Map());
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
@@ -343,6 +344,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const piece = chess.get(sq);
 
     if (selectedSquare && legalTargets.has(sq)) {
+      setDragState(null);
       tryExecuteMove(selectedSquare, sq);
       return;
     }
@@ -682,7 +684,15 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       {pendingPromotion && (
         <div
           className="absolute inset-0 bg-black/65 backdrop-blur-sm z-40 flex items-center justify-center p-4"
-          onClick={() => setPendingPromotion(null)}
+          onPointerDown={(e) => {
+            promoBackdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && promoBackdropDownRef.current) {
+              setPendingPromotion(null);
+            }
+            promoBackdropDownRef.current = false;
+          }}
         >
           <div
             className="bg-[#17251e] border border-[#3a5141] rounded-2xl p-5 shadow-2xl flex flex-col items-center gap-4 max-w-sm w-full"
