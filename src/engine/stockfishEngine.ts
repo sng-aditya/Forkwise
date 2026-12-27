@@ -1,6 +1,5 @@
 import { Chess } from 'chess.js';
 import type { EngineConfig, EngineLine } from '../types/chess';
-import { fetchLichessCloudEval } from '../services/lichessApi';
 
 type MessageHandler = (line: string) => void;
 
@@ -15,6 +14,11 @@ export interface PositionEvalResult {
 }
 
 const MAX_CACHE_ENTRIES = 400;
+const INIT_TIMEOUT_MS = 15000;
+const DRAIN_TIMEOUT_MS = 2000;
+const CLOUD_EVAL_TIMEOUT_MS = 900;
+const SEARCH_TIMEOUT_MS = 30000;
+const EVAL_ONCE_TIMEOUT_MS = 45000;
 
 export class StockfishEngine {
   private worker: Worker | null = null;
@@ -23,8 +27,70 @@ export class StockfishEngine {
   private listeners: Set<MessageHandler> = new Set();
   private isBusy = false;
   private requestSeq = 0;
+  private drainPromise: Promise<void> | null = null;
+  private finishDrain: (() => void) | null = null;
+  private drainTimer: ReturnType<typeof setTimeout> | null = null;
+  private cloudAbortController: AbortController | null = null;
+  private lastError: string | null = null;
   private evalCache = new Map<string, PositionEvalResult>();
   public activeVariant: 'full' | 'lite' = 'full';
+
+  getLastError(): string | null {
+    return this.lastError;
+  }
+
+  private resolveDrain() {
+    if (this.drainTimer) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    if (this.finishDrain) {
+      const done = this.finishDrain;
+      this.finishDrain = null;
+      this.drainPromise = null;
+      done();
+    } else {
+      this.drainPromise = null;
+    }
+  }
+
+  private async fetchCloudEvalWithAbort(
+    fen: string,
+    timeoutMs: number
+  ): Promise<{
+    depth: number;
+    pvs: Array<{ moves: string; cp?: number; mate?: number }>;
+  } | null> {
+    if (this.cloudAbortController) {
+      this.cloudAbortController.abort();
+      this.cloudAbortController = null;
+    }
+    const controller = new AbortController();
+    this.cloudAbortController = controller;
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+
+    try {
+      const url = `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=3`;
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as {
+        depth: number;
+        pvs: Array<{ moves: string; cp?: number; mate?: number }>;
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (this.cloudAbortController === controller) {
+        this.cloudAbortController = null;
+      }
+    }
+  }
 
   private loadWorker(scriptUrl: string, timeoutMs: number): Promise<Worker> {
     return new Promise<Worker>((resolve, reject) => {
@@ -67,12 +133,14 @@ export class StockfishEngine {
     if (this.ready && this.worker) return;
     if (this.initPromise) return this.initPromise;
 
+    this.lastError = null;
     this.initPromise = (async () => {
       let worker: Worker;
       try {
-        worker = await this.loadWorker('/stockfish/stockfish-19-lite-single.js', 15000);
+        worker = await this.loadWorker('/stockfish/stockfish-19-lite-single.js', INIT_TIMEOUT_MS);
         this.activeVariant = 'lite';
       } catch (err) {
+        this.lastError = err instanceof Error ? err.message : 'Failed to initialize Stockfish worker.';
         this.initPromise = null;
         throw err;
       }
@@ -81,10 +149,19 @@ export class StockfishEngine {
       this.ready = true;
       worker.onmessage = (e: MessageEvent) => {
         const text = typeof e.data === 'string' ? e.data : String(e.data);
-        this.listeners.forEach((fn) => fn(text));
+        if (text.startsWith('bestmove ')) {
+          this.resolveDrain();
+        }
+        // Snapshot listeners to avoid mutation issues during dispatch
+        Array.from(this.listeners).forEach((fn) => fn(text));
       };
       worker.onerror = (err) => {
+        const message = err?.message || 'Stockfish worker error';
+        this.lastError = message;
         console.error('Stockfish worker error:', err);
+        this.isBusy = false;
+        this.resolveDrain();
+        Array.from(this.listeners).forEach((fn) => fn('__error__'));
       };
     })();
 
@@ -97,15 +174,37 @@ export class StockfishEngine {
 
   stop() {
     this.requestSeq++;
+    if (this.cloudAbortController) {
+      this.cloudAbortController.abort();
+      this.cloudAbortController = null;
+    }
+    // Settle cancelled callers immediately, including when the worker emits no more info.
+    Array.from(this.listeners).forEach((fn) => fn('__cancel__'));
     if (this.worker && this.isBusy) {
+      this.resolveDrain();
+      this.drainPromise = new Promise<void>((resolve) => {
+        this.finishDrain = resolve;
+      });
+      this.drainTimer = setTimeout(() => {
+        this.resolveDrain();
+      }, DRAIN_TIMEOUT_MS);
       this.send('stop');
       this.isBusy = false;
     }
   }
 
+  private async beginSearch(): Promise<number | null> {
+    this.stop();
+    const seq = ++this.requestSeq;
+    // UCI bestmove belongs to the previous search until it has been received (bounded by DRAIN_TIMEOUT_MS).
+    if (this.drainPromise) await this.drainPromise;
+    return seq === this.requestSeq && this.worker ? seq : null;
+  }
+
   destroy() {
     this.stop();
     this.worker?.terminate();
+    this.resolveDrain();
     this.worker = null;
     this.ready = false;
     this.initPromise = null;
@@ -117,18 +216,36 @@ export class StockfishEngine {
   }
 
   async getBestMove(fen: string, targetElo: number): Promise<string> {
+    const startSeq = this.requestSeq;
     await this.init();
-    this.stop();
-    const mySeq = ++this.requestSeq;
+    if (startSeq !== this.requestSeq || !this.worker) return '';
+    const mySeq = await this.beginSearch();
+    if (mySeq === null) return '';
 
     return new Promise<string>((resolve) => {
       const useMultiPv = targetElo < 950;
       const candidates: string[] = [];
+      let settled = false;
+
+      const finish = (move: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        this.listeners.delete(handler);
+        resolve(move);
+      };
+
+      const timeoutId = setTimeout(() => {
+        if (mySeq === this.requestSeq) {
+          this.lastError = 'Timed out waiting for Stockfish bestmove.';
+          this.isBusy = false;
+        }
+        finish('');
+      }, SEARCH_TIMEOUT_MS);
 
       const handler: MessageHandler = (line) => {
-        if (mySeq !== this.requestSeq) {
-          this.listeners.delete(handler);
-          resolve('');
+        if (mySeq !== this.requestSeq || line === '__cancel__' || line === '__error__') {
+          finish('');
           return;
         }
         if (useMultiPv && line.startsWith('info ') && line.includes(' pv ')) {
@@ -139,22 +256,21 @@ export class StockfishEngine {
           }
         }
         if (line.startsWith('bestmove ')) {
-          this.listeners.delete(handler);
           this.isBusy = false;
           const best = line.split(/\s+/)[1];
 
           if (useMultiPv && candidates.length > 1) {
             const roll = Math.random();
             if (targetElo < 650 && roll < 0.45 && candidates[2]) {
-              resolve(candidates[2]);
+              finish(candidates[2]);
               return;
             }
             if (roll < 0.3 && candidates[1]) {
-              resolve(candidates[1]);
+              finish(candidates[1]);
               return;
             }
           }
-          resolve(best);
+          finish(best);
         }
       };
 
@@ -190,9 +306,11 @@ export class StockfishEngine {
     config: Partial<EngineConfig>,
     onUpdate: (lines: EngineLine[]) => void
   ): Promise<void> {
+    const startSeq = this.requestSeq;
     await this.init();
-    this.stop();
-    const mySeq = ++this.requestSeq;
+    if (startSeq !== this.requestSeq || !this.worker) return;
+    const mySeq = await this.beginSearch();
+    if (mySeq === null) return;
 
     const depth = config.depth ?? 16;
     const movetimeMs = config.movetimeMs ?? 0;
@@ -202,10 +320,27 @@ export class StockfishEngine {
     const lineMap = new Map<number, EngineLine>();
 
     return new Promise<void>((resolve) => {
+      let settled = false;
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        this.listeners.delete(handler);
+        resolve();
+      };
+
+      const timeoutId = setTimeout(() => {
+        if (mySeq === this.requestSeq) {
+          this.lastError = 'Timed out analyzing position.';
+          this.isBusy = false;
+        }
+        finish();
+      }, Math.max(SEARCH_TIMEOUT_MS, movetimeMs > 0 ? movetimeMs + 10000 : 60000));
+
       const handler: MessageHandler = (line) => {
-        if (mySeq !== this.requestSeq) {
-          this.listeners.delete(handler);
-          resolve();
+        if (mySeq !== this.requestSeq || line === '__cancel__' || line === '__error__') {
+          finish();
           return;
         }
         if (line.startsWith('info ') && line.includes(' score ') && line.includes(' pv ')) {
@@ -243,11 +378,12 @@ export class StockfishEngine {
           });
 
           const sorted = Array.from(lineMap.values()).sort((a, b) => a.multipv - b.multipv);
-          onUpdate(sorted);
+          if (mySeq === this.requestSeq) {
+            onUpdate(sorted);
+          }
         } else if (line.startsWith('bestmove ')) {
-          this.listeners.delete(handler);
           this.isBusy = false;
-          resolve();
+          finish();
         }
       };
 
@@ -271,6 +407,7 @@ export class StockfishEngine {
     fen: string,
     config: Partial<EngineConfig> = {}
   ): Promise<PositionEvalResult> {
+    const startSeq = this.requestSeq;
     const depth = config.depth ?? 12;
     const movetimeMs = config.movetimeMs ?? 0;
     const version = config.engineVersion ?? 'Stockfish 19 NNUE Lite WASM';
@@ -279,51 +416,7 @@ export class StockfishEngine {
     const cached = this.evalCache.get(cacheKey);
     if (cached) return cached;
 
-    // Try free Lichess Cloud Eval (depth 40-75 NNUE) first for instant, Lichess-identical accuracy
-    try {
-      const cloud = await Promise.race([
-        fetchLichessCloudEval(fen),
-        new Promise<null>((res) => setTimeout(() => res(null), 900)),
-      ]);
-      if (cloud && cloud.pvs?.length > 0 && cloud.depth >= depth) {
-        const pv0 = cloud.pvs[0];
-        const pv1 = cloud.pvs[1];
-        const pvMoves0 = pv0.moves ? pv0.moves.trim().split(/\s+/) : [];
-        const scoreMate = typeof pv0.mate === 'number' ? pv0.mate : null;
-        const scoreCp =
-          scoreMate !== null
-            ? scoreMate > 0
-              ? 10000 - Math.abs(scoreMate) * 10
-              : -10000 + Math.abs(scoreMate) * 10
-            : pv0.cp ?? 0;
-        const secondScoreCp =
-          pv1 && typeof pv1.cp === 'number'
-            ? pv1.cp
-            : pv1 && typeof pv1.mate === 'number'
-              ? pv1.mate > 0
-                ? 10000 - Math.abs(pv1.mate) * 10
-                : -10000 + Math.abs(pv1.mate) * 10
-              : null;
-        const cloudResult: PositionEvalResult = {
-          scoreCp,
-          scoreMate,
-          bestMoveUci: pvMoves0[0] || '',
-          secondScoreCp,
-          principalVariation: pvMoves0.slice(0, 6),
-          depth: cloud.depth,
-          timeMs: 0,
-        };
-        if (this.evalCache.size >= MAX_CACHE_ENTRIES) {
-          const oldestKey = this.evalCache.keys().next().value;
-          if (oldestKey !== undefined) this.evalCache.delete(oldestKey);
-        }
-        this.evalCache.set(cacheKey, cloudResult);
-        return cloudResult;
-      }
-    } catch {
-      // Fall back cleanly to local Stockfish WASM
-    }
-
+    // Handle terminal positions immediately without network or worker overhead.
     const chess = new Chess(fen);
     if (chess.isCheckmate()) {
       const loser = chess.turn();
@@ -350,9 +443,53 @@ export class StockfishEngine {
       };
     }
 
+    // Try free Lichess Cloud Eval (depth 40-75 NNUE) with real AbortController timeout
+    const cloud = await this.fetchCloudEvalWithAbort(fen, CLOUD_EVAL_TIMEOUT_MS);
+    if (startSeq !== this.requestSeq) {
+      throw new Error('Engine search cancelled.');
+    }
+    if (cloud && cloud.pvs?.length > 0 && cloud.depth >= depth) {
+      const pv0 = cloud.pvs[0];
+      const pv1 = cloud.pvs[1];
+      const pvMoves0 = pv0.moves ? pv0.moves.trim().split(/\s+/) : [];
+      const scoreMate = typeof pv0.mate === 'number' ? pv0.mate : null;
+      const scoreCp =
+        scoreMate !== null
+          ? scoreMate > 0
+            ? 10000 - Math.abs(scoreMate) * 10
+            : -10000 + Math.abs(scoreMate) * 10
+          : pv0.cp ?? 0;
+      const secondScoreCp =
+        pv1 && typeof pv1.cp === 'number'
+          ? pv1.cp
+          : pv1 && typeof pv1.mate === 'number'
+            ? pv1.mate > 0
+              ? 10000 - Math.abs(pv1.mate) * 10
+              : -10000 + Math.abs(pv1.mate) * 10
+            : null;
+      const cloudResult: PositionEvalResult = {
+        scoreCp,
+        scoreMate,
+        bestMoveUci: pvMoves0[0] || '',
+        secondScoreCp,
+        principalVariation: pvMoves0.slice(0, 6),
+        depth: cloud.depth,
+        timeMs: 0,
+      };
+      if (this.evalCache.size >= MAX_CACHE_ENTRIES) {
+        const oldestKey = this.evalCache.keys().next().value;
+        if (oldestKey !== undefined) this.evalCache.delete(oldestKey);
+      }
+      this.evalCache.set(cacheKey, cloudResult);
+      return cloudResult;
+    }
+
     await this.init();
-    this.stop();
-    const mySeq = ++this.requestSeq;
+    if (startSeq !== this.requestSeq || !this.worker) {
+      throw new Error('Engine search cancelled.');
+    }
+    const mySeq = await this.beginSearch();
+    if (mySeq === null) throw new Error('Engine search cancelled.');
 
     const startedAt = performance.now();
     const turn = chess.turn();
@@ -364,10 +501,35 @@ export class StockfishEngine {
     let reachedDepth = depth;
 
     return new Promise((resolve) => {
+      let settled = false;
+
+      const finish = (result: PositionEvalResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        this.listeners.delete(handler);
+        resolve(result);
+      };
+
+      const timeoutId = setTimeout(() => {
+        if (mySeq === this.requestSeq) {
+          this.lastError = 'Timed out evaluating position.';
+          this.isBusy = false;
+        }
+        finish({
+          scoreCp: lastCp,
+          scoreMate: lastMate,
+          bestMoveUci: bestPvMove,
+          secondScoreCp: secondCp,
+          principalVariation: bestPvLine,
+          depth: reachedDepth,
+          timeMs: Math.round(performance.now() - startedAt),
+        });
+      }, Math.max(EVAL_ONCE_TIMEOUT_MS, movetimeMs > 0 ? movetimeMs + 10000 : EVAL_ONCE_TIMEOUT_MS));
+
       const handler: MessageHandler = (line) => {
-        if (mySeq !== this.requestSeq) {
-          this.listeners.delete(handler);
-          resolve({
+        if (mySeq !== this.requestSeq || line === '__cancel__' || line === '__error__') {
+          finish({
             scoreCp: lastCp,
             scoreMate: lastMate,
             bestMoveUci: bestPvMove,
@@ -410,7 +572,6 @@ export class StockfishEngine {
             secondCp = cpVal;
           }
         } else if (line.startsWith('bestmove ')) {
-          this.listeners.delete(handler);
           this.isBusy = false;
           const parts = line.split(/\s+/);
           const best = parts[1] && parts[1] !== '(none)' ? parts[1] : bestPvMove;
@@ -428,7 +589,7 @@ export class StockfishEngine {
             if (oldestKey !== undefined) this.evalCache.delete(oldestKey);
           }
           this.evalCache.set(cacheKey, result);
-          resolve(result);
+          finish(result);
         }
       };
 

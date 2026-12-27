@@ -1,96 +1,349 @@
-import React from 'react';
-import type { AnalyzedMove } from '../types/chess';
+import React, { useId, useMemo, useRef, useState } from 'react';
+import type { AnalyzedMove, MoveClassification } from '../types/chess';
 
 interface EvalGraphProps {
   moves: AnalyzedMove[];
   currentPly: number;
   onSelectPly: (ply: number) => void;
+  height?: number;
 }
 
-export const EvalGraph: React.FC<EvalGraphProps> = ({ moves, currentPly, onSelectPly }) => {
-  if (moves.length === 0) return null;
+interface GraphPoint {
+  ply: number;
+  x: number;
+  y: number;
+  cp: number;
+  mate: number | null;
+  move: AnalyzedMove | null;
+}
 
-  const width = 320;
-  const height = 84;
+const VIEW_WIDTH = 420;
+const MAX_CP = 800;
+const PAD_Y = 8;
+
+const FLAGGED_COLORS: Partial<Record<MoveClassification, { dot: string; badge: string; text: string }>> = {
+  inaccuracy: { dot: '#eab308', badge: '?!', text: '#eab308' },
+  mistake: { dot: '#f97316', badge: '?', text: '#f97316' },
+  blunder: { dot: '#ef4444', badge: '??', text: '#ef4444' },
+};
+
+function formatMoveEval(cp: number, mate: number | null): string {
+  if (mate !== null) {
+    if (mate === 0) return '#';
+    return mate > 0 ? `M${mate}` : `-M${Math.abs(mate)}`;
+  }
+  const pawns = cp / 100;
+  if (Math.abs(pawns) < 0.05) return '0.0';
+  return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`;
+}
+
+function cpToY(cp: number, height: number): number {
+  const midY = height / 2;
+  const clamped = Math.max(-MAX_CP, Math.min(MAX_CP, cp));
+  return midY - (clamped / MAX_CP) * (midY - PAD_Y);
+}
+
+function formatMoveLabel(move: AnalyzedMove | null): string {
+  if (!move) return 'Start';
+  return `${move.moveNumber}.${move.playerColor === 'b' ? '..' : ''} ${move.sanNotation}`;
+}
+
+export const EvalGraph: React.FC<EvalGraphProps> = ({
+  moves,
+  currentPly,
+  onSelectPly,
+  height = 112,
+}) => {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const [hoverPly, setHoverPly] = useState<number | null>(null);
+  const rawId = useId();
+  const safeId = rawId.replace(/:/g, '');
+  const clipAboveId = `eval-above-${safeId}`;
+  const clipBelowId = `eval-below-${safeId}`;
+
   const midY = height / 2;
 
-  const values = [moves[0].evaluationBefore, ...moves.map((m) => m.evaluationAfter)];
-  const maxCp = 800;
+  const points = useMemo<GraphPoint[]>(() => {
+    if (moves.length === 0) return [];
+    const total = moves.length;
+    const result: GraphPoint[] = [
+      {
+        ply: 0,
+        x: 0,
+        y: cpToY(moves[0].evaluationBefore, height),
+        cp: moves[0].evaluationBefore,
+        mate: moves[0].mateBefore,
+        move: null,
+      },
+    ];
+    for (let i = 0; i < total; i++) {
+      const m = moves[i];
+      const ply = i + 1;
+      const x = (ply / total) * VIEW_WIDTH;
+      result.push({
+        ply,
+        x,
+        y: cpToY(m.evaluationAfter, height),
+        cp: m.evaluationAfter,
+        mate: m.mateAfter,
+        move: m,
+      });
+    }
+    return result;
+  }, [moves, height]);
 
-  const points = values.map((cp, idx) => {
-    const x = values.length === 1 ? width / 2 : (idx / (values.length - 1)) * width;
-    const clamped = Math.max(-maxCp, Math.min(maxCp, cp));
-    const y = midY - (clamped / maxCp) * (midY - 6);
-    return { x, y, idx };
-  });
+  if (moves.length === 0 || points.length === 0) return null;
 
-  const polyline = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const lineCoords = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const areaPath = `M 0,${midY} L ${points
     .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join(' L ')} L ${width},${midY} Z`;
+    .join(' L ')} L ${VIEW_WIDTH},${midY} Z`;
 
-  const activePoint = points[Math.min(currentPly, points.length - 1)];
+  const clampedCurrent = Math.max(0, Math.min(currentPly, points.length - 1));
+  const activePoint = points[clampedCurrent];
+  const hoveredPoint =
+    hoverPly !== null && hoverPly >= 0 && hoverPly < points.length ? points[hoverPly] : null;
+
+  const getPlyFromClientX = (clientX: number): number => {
+    const svg = svgRef.current;
+    if (!svg) return 0;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return Math.round(ratio * moves.length);
+  };
+
+  const tooltipLeftPct = hoveredPoint ? (hoveredPoint.x / VIEW_WIDTH) * 100 : 0;
+  const tooltipAlign =
+    tooltipLeftPct < 18 ? 'translate-x-0' : tooltipLeftPct > 82 ? '-translate-x-full' : '-translate-x-1/2';
+
+  const hoveredFlag = hoveredPoint?.move
+    ? FLAGGED_COLORS[hoveredPoint.move.moveClassification]
+    : undefined;
 
   return (
-    <div className="fw-eval-graph bg-slate-950/70 rounded-xl border border-white/10 p-2">
-      <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 px-1">
-        <span>Evaluation Graph (White ↑ / Black ↓)</span>
-        <span>Click to jump</span>
-      </div>
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-20 cursor-pointer rounded-md bg-slate-900/90"
-        onClick={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-          const ply = Math.round(ratio * moves.length);
-          onSelectPly(ply);
-        }}
+    <div
+      className="fw-eval-graph rounded-xl p-2.5 select-none"
+      style={{
+        backgroundColor: 'var(--surface-inset)',
+        border: '1px solid var(--line)',
+      }}
+    >
+      <div
+        className="flex items-center justify-between text-[11px] mb-1.5 px-0.5"
+        style={{ color: 'var(--muted)' }}
       >
-        <line
-          x1={0}
-          y1={midY}
-          x2={width}
-          y2={midY}
-          stroke="#475569"
-          strokeWidth="1"
-          strokeDasharray="3 3"
-        />
-        <path d={areaPath} fill="rgba(248, 250, 252, 0.22)" />
-        <polyline fill="none" stroke="#e2e8f0" strokeWidth="1.6" points={polyline} />
+        <span className="font-medium">Evaluation</span>
+        <span className="flex items-center gap-2 tabular-nums">
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="w-2 h-2 rounded-full inline-block"
+              style={{ backgroundColor: 'var(--accent)', opacity: 0.7 }}
+            />
+            W ↑
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="w-2 h-2 rounded-full inline-block"
+              style={{ backgroundColor: 'var(--subtle)', opacity: 0.7 }}
+            />
+            B ↓
+          </span>
+          <span className="hidden sm:inline opacity-75">• Click to jump</span>
+        </span>
+      </div>
 
-        {moves.map((m, idx) => {
-          const cls = m.moveClassification;
-          if (cls !== 'blunder' && cls !== 'mistake' && cls !== 'brilliant' && cls !== 'miss') {
-            return null;
-          }
-          const pt = points[idx + 1];
-          if (!pt) return null;
-          const color =
-            cls === 'blunder'
-              ? '#ca3431'
-              : cls === 'miss'
-                ? '#ff7769'
-                : cls === 'brilliant'
-                  ? '#1baca6'
-                  : '#e58f2a';
-          return <circle key={m.plyNumber} cx={pt.x} cy={pt.y} r={3} fill={color} />;
-        })}
+      <div className="relative">
+        {/* Interactive floating tooltip */}
+        {hoveredPoint && (
+          <div
+            className={`pointer-events-none absolute -top-1 -translate-y-full z-20 px-2 py-1 rounded-lg shadow-lg whitespace-nowrap text-[11px] flex items-center gap-1.5 ${tooltipAlign}`}
+            style={{
+              left: `${tooltipLeftPct}%`,
+              backgroundColor: 'var(--surface)',
+              border: '1px solid var(--line)',
+              color: 'var(--text)',
+            }}
+          >
+            <span className="font-semibold">{formatMoveLabel(hoveredPoint.move)}</span>
+            <span
+              className="font-mono font-bold tabular-nums"
+              style={{ color: hoveredPoint.cp >= 0 ? 'var(--accent)' : 'var(--muted)' }}
+            >
+              {formatMoveEval(hoveredPoint.cp, hoveredPoint.mate)}
+            </span>
+            {hoveredFlag && (
+              <span
+                className="font-mono font-extrabold text-[10px] px-1 rounded"
+                style={{
+                  color: hoveredFlag.text,
+                  backgroundColor: `${hoveredFlag.dot}22`,
+                }}
+              >
+                {hoveredFlag.badge}
+              </span>
+            )}
+          </div>
+        )}
 
-        {activePoint && (
-          <>
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${VIEW_WIDTH} ${height}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`Game evaluation chart across ${moves.length} plies. Current position: ${formatMoveLabel(activePoint.move)} evaluated at ${formatMoveEval(activePoint.cp, activePoint.mate)}.`}
+          className="w-full cursor-pointer rounded-lg block"
+          style={{
+            height: `${height}px`,
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--line)',
+          }}
+          onMouseMove={(e) => setHoverPly(getPlyFromClientX(e.clientX))}
+          onMouseLeave={() => setHoverPly(null)}
+          onClick={(e) => onSelectPly(getPlyFromClientX(e.clientX))}
+        >
+          <defs>
+            <clipPath id={clipAboveId}>
+              <rect x={0} y={0} width={VIEW_WIDTH} height={midY} />
+            </clipPath>
+            <clipPath id={clipBelowId}>
+              <rect x={0} y={midY} width={VIEW_WIDTH} height={height - midY} />
+            </clipPath>
+          </defs>
+
+          {/* Subtle horizontal guide lines (±4 pawns) */}
+          <line
+            x1={0}
+            y1={cpToY(400, height)}
+            x2={VIEW_WIDTH}
+            y2={cpToY(400, height)}
+            stroke="var(--line)"
+            strokeOpacity="0.45"
+            strokeWidth="0.75"
+          />
+          <line
+            x1={0}
+            y1={cpToY(-400, height)}
+            x2={VIEW_WIDTH}
+            y2={cpToY(-400, height)}
+            stroke="var(--line)"
+            strokeOpacity="0.45"
+            strokeWidth="0.75"
+          />
+
+          {/* White advantage fill (above zero) */}
+          <path
+            d={areaPath}
+            clipPath={`url(#${clipAboveId})`}
+            fill="var(--accent)"
+            fillOpacity="0.34"
+          />
+
+          {/* Black advantage fill (below zero) */}
+          <path
+            d={areaPath}
+            clipPath={`url(#${clipBelowId})`}
+            fill="var(--subtle)"
+            fillOpacity="0.32"
+          />
+
+          {/* Zero baseline */}
+          <line
+            x1={0}
+            y1={midY}
+            x2={VIEW_WIDTH}
+            y2={midY}
+            stroke="var(--line)"
+            strokeWidth="1"
+            strokeDasharray="3 3"
+          />
+
+          {/* Advantage curve */}
+          <polyline
+            fill="none"
+            stroke="var(--text)"
+            strokeOpacity="0.82"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+            points={lineCoords}
+          />
+
+          {/* Classification dots (inaccuracy, mistake, blunder only) */}
+          {points.map((pt) => {
+            if (!pt.move) return null;
+            const flag = FLAGGED_COLORS[pt.move.moveClassification];
+            if (!flag) return null;
+            const radius = pt.move.moveClassification === 'blunder' ? 3.4 : 2.8;
+            return (
+              <circle
+                key={pt.ply}
+                cx={pt.x}
+                cy={pt.y}
+                r={radius}
+                fill={flag.dot}
+                stroke="var(--surface)"
+                strokeWidth="1"
+              />
+            );
+          })}
+
+          {/* Hover crosshair */}
+          {hoveredPoint && (
+            <g>
+              <line
+                x1={hoveredPoint.x}
+                y1={0}
+                x2={hoveredPoint.x}
+                y2={height}
+                stroke="var(--muted)"
+                strokeWidth="1"
+                strokeDasharray="2 2"
+                strokeOpacity="0.8"
+              />
+              <circle
+                cx={hoveredPoint.x}
+                cy={hoveredPoint.y}
+                r={3.5}
+                fill="var(--text)"
+                stroke="var(--surface)"
+                strokeWidth="1.4"
+              />
+            </g>
+          )}
+
+          {/* Active ply cursor */}
+          <g>
             <line
               x1={activePoint.x}
               y1={0}
               x2={activePoint.x}
               y2={height}
-              stroke="#38bdf8"
-              strokeWidth="1.4"
+              stroke="var(--accent)"
+              strokeWidth="1.6"
             />
-            <circle cx={activePoint.x} cy={activePoint.y} r={3.5} fill="#38bdf8" />
-          </>
-        )}
-      </svg>
+            <circle
+              cx={activePoint.x}
+              cy={activePoint.y}
+              r={4}
+              fill="var(--accent)"
+              stroke="var(--surface)"
+              strokeWidth="1.5"
+            />
+          </g>
+        </svg>
+
+        <div
+          className="flex items-center justify-between text-[10px] mt-1 px-0.5 tabular-nums font-mono"
+          style={{ color: 'var(--subtle)' }}
+        >
+          <span>+8</span>
+          <span>
+            Current: <strong style={{ color: 'var(--text)' }}>{formatMoveLabel(activePoint.move)}</strong>{' '}
+            ({formatMoveEval(activePoint.cp, activePoint.mate)})
+          </span>
+          <span>-8</span>
+        </div>
+      </div>
     </div>
   );
 };

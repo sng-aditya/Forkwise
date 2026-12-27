@@ -11,6 +11,7 @@ class ChessSoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private mp3Cache: Record<string, HTMLAudioElement> = {};
+  private lastLowTimeTickAt = 0;
   public enabled = true;
   public pack: SoundPack = 'classic';
 
@@ -243,6 +244,84 @@ class ChessSoundEngine {
   playIllegal() {
     this.playTone(135, 85, 0.12, 'sawtooth', 0.1, 0);
   }
+
+  playLowTimeTick() {
+    if (!this.enabled) return;
+    const nowMs = Date.now();
+    if (nowMs - this.lastLowTimeTickAt < 900) return;
+    this.lastLowTimeTickAt = nowMs;
+
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const pMult = this.pack === 'studio' ? 1.2 : this.pack === 'soft' ? 0.85 : 1.0;
+    const vMult = this.pack === 'soft' ? 0.65 : 0.9;
+
+    // Subtle crisp wood-tick / muted clock click
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(920 * pMult, now);
+    osc.frequency.exponentialRampToValueAtTime(420 * pMult, now + 0.028);
+
+    oscGain.gain.setValueAtTime(0.001, now);
+    oscGain.gain.linearRampToValueAtTime(0.11 * vMult, now + 0.002);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.038);
+
+    osc.connect(oscGain);
+    oscGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.045);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2400 * pMult, now);
+    filter.Q.setValueAtTime(4.2, now);
+
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.08 * vMult, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.018);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.025);
+  }
 }
 
+export type SoundPreviewEvent =
+  | 'move'
+  | 'capture'
+  | 'castle'
+  | 'check'
+  | 'end'
+  | 'low-time';
+
 export const soundEngine = new ChessSoundEngine();
+
+export function previewSoundEvent(event: SoundPreviewEvent): void {
+  switch (event) {
+    case 'move':
+      soundEngine.playMove();
+      break;
+    case 'capture':
+      soundEngine.playCapture();
+      break;
+    case 'castle':
+      soundEngine.playCastle();
+      break;
+    case 'check':
+      soundEngine.playCheck();
+      break;
+    case 'end':
+      soundEngine.playGameEnd(true);
+      break;
+    case 'low-time':
+      soundEngine.playLowTimeTick();
+      break;
+  }
+}

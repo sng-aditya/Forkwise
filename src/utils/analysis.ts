@@ -16,17 +16,50 @@ import { detectOpening } from './openings';
 const PIECE_VAL: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
 /**
- * Converts centipawns (White perspective) to Expected Points in [0.0, 1.0].
- * Exact formula from Lichess open-source `lila` (`WinPercent.scala`).
+ * Threshold configuration accepted by `classifyWithRules`.
+ * Extends `ClassificationRulesConfig` with an optional explicit `blunderMinLoss`.
  */
-export function cpToExpectedPoints(cp: number): number {
-  const clamped = Math.max(-1500, Math.min(1500, cp));
-  return 0.5 + 50 / 100 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+export type RulesThresholdInput = ClassificationRulesConfig & {
+  blunderMinLoss?: number;
+};
+
+/**
+ * Lichess-compatible Winning Chances (ΔWC) default thresholds.
+ * Documented formula provenance: public Lichess winning-chances & accuracy model
+ * (mathematical re-implementation; no AGPL lila source code copied).
+ */
+export const LICHESS_DEFAULT_THRESHOLDS = {
+  inaccuracy: 0.10,
+  mistake: 0.20,
+  blunder: 0.30,
+} as const;
+
+/**
+ * Converts centipawns to Lichess-style Winning Chances on the [-1.0, +1.0] scale:
+ *   WC(cp) = 2 / (1 + exp(-0.00368208 * cp)) - 1
+ *
+ * Perspective invariant: output has the same perspective as the input `cp`.
+ */
+export function cpToWinningChances(cp: number): number {
+  const clamped = Math.max(-4000, Math.min(4000, cp));
+  return 2 / (1 + Math.exp(-0.00368208 * clamped)) - 1;
 }
 
 /**
- * Converts expected points loss (0..1) into a 0..100 move accuracy score.
- * Exact formula from Lichess open-source `lila` (`AccuracyPercent.scala`).
+ * Converts centipawns to Expected Points (Win%) in [0.0, 1.0].
+ *   EP(cp) = 0.5 + 0.5 * WC(cp)
+ *
+ * Perspective invariant: output has the same perspective as the input `cp`.
+ * Callers passing White-positive internal scores must invert via `1 - ep` for Black.
+ */
+export function cpToExpectedPoints(cp: number): number {
+  return 0.5 + 0.5 * cpToWinningChances(cp);
+}
+
+/**
+ * Converts expected points loss (0..1, equivalent to Win% loss / 100)
+ * into a 0..100 move accuracy score:
+ *   accuracy = clamp(0, 100, 103.1668 * exp(-0.04354 * wpLoss) - 3.1669)
  */
 export function expectedPointsLossToAccuracy(epLoss: number): number {
   if (epLoss <= 0) return 100;
@@ -36,17 +69,60 @@ export function expectedPointsLossToAccuracy(epLoss: number): number {
 }
 
 /**
- * Lichess open-source game-level accuracy aggregation:
- * 50/50 blend of arithmetic/weighted mean and harmonic mean so severe blunders
- * carry realistic weight instead of being masked by trivial moves.
+ * Computes population standard deviation of a numeric array.
  */
-function aggregateLichessAccuracy(moveAccuracies: number[]): number | null {
+function stdDev(values: number[]): number {
+  if (values.length <= 1) return 0;
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const variance =
+    values.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / values.length;
+  return Math.sqrt(variance);
+}
+
+/**
+ * Lichess-style uncertainty/volatility-weighted game accuracy aggregation:
+ *   - Sliding-window standard deviation of Win% (0..100) gives each move's volatility weight,
+ *     clamped to [0.5, 12.0] so sharp tactical stretches carry higher weight than flat positions.
+ *   - Final score is the 50/50 blend of the volatility-weighted mean and the harmonic mean
+ *     so severe blunders are not masked by trivial moves.
+ *
+ * When `winPercents` is omitted (e.g. direct tests with accuracies only), falls back to
+ * uniform weights while still blending arithmetic and harmonic means.
+ */
+export function aggregateLichessAccuracy(
+  moveAccuracies: number[],
+  winPercents?: number[]
+): number | null {
   if (moveAccuracies.length === 0) return null;
-  const mean = moveAccuracies.reduce((a, b) => a + b, 0) / moveAccuracies.length;
-  // Clamp denominator slightly above 0 to prevent division by zero
-  const harmSum = moveAccuracies.reduce((a, b) => a + 1 / Math.max(1, b), 0);
-  const harmonic = moveAccuracies.length / harmSum;
-  return Math.round(((mean + harmonic) / 2) * 10) / 10;
+
+  const n = moveAccuracies.length;
+  const weights: number[] = new Array(n).fill(1);
+
+  if (winPercents && winPercents.length === n && n >= 2) {
+    const windowSize = Math.max(2, Math.min(8, Math.floor(n / 2)));
+    for (let i = 0; i < n; i++) {
+      const start = Math.max(0, i - Math.floor(windowSize / 2));
+      const end = Math.min(n, start + windowSize);
+      const slice = winPercents.slice(start, end);
+      const volatility = stdDev(slice);
+      weights[i] = Math.max(0.5, Math.min(12.0, volatility));
+    }
+  }
+
+  let weightSum = 0;
+  let weightedAccSum = 0;
+  let harmSum = 0;
+
+  for (let i = 0; i < n; i++) {
+    const acc = Math.max(0, Math.min(100, moveAccuracies[i]));
+    weightedAccSum += acc * weights[i];
+    weightSum += weights[i];
+    harmSum += 1 / Math.max(1, acc);
+  }
+
+  const weightedMean = weightSum > 0 ? weightedAccSum / weightSum : 0;
+  const harmonicMean = n / harmSum;
+  return Math.round(((weightedMean + harmonicMean) / 2) * 10) / 10;
 }
 
 function getMaterialBalance(fen: string, perspective: 'w' | 'b'): number {
@@ -103,17 +179,25 @@ function isSoundSacrificeOffer(fenAfter: string, toSquare: string, moverColor: '
 }
 
 /**
- * Pure open-source Lichess Winning Chances classification model:
+ * Pure open-source Lichess-compatible Winning Chances classification model:
  *   WC(cp) = 2 / (1 + exp(-0.00368208 * cp)) - 1   (in [-1, +1])
  *   Mate scores clamped to +1.0 / -1.0.
  *   ΔWC = max(0, WC_before - WC_after) from the moving player's perspective.
  *
+ * Perspective invariant:
+ *   All inputs (`epBeforeMover`, `epAfterMover`, `evalBeforeMover`, `evalAfterMover`,
+ *   `mateBeforeMover`, `mateAfterMover`) MUST already be converted to the mover's perspective.
+ *   For mates: positive = forced mate FOR the mover; negative = forced mate AGAINST the mover;
+ *   `mateAfterMover === 0` = mover just delivered checkmate.
+ *
+ * Default thresholds (matching documented Lichess defaults; overridable via `rules`):
  *   ΔWC >= 0.30  -> blunder    (??)
  *   ΔWC >= 0.20  -> mistake    (?)
  *   ΔWC >= 0.10  -> inaccuracy (?!)
  *   ΔWC <  0.10  -> clean play (best, no board tag)
  *
  * No subjective Brilliant, Great, or Miss labels.
+ * Documented formula provenance: public Lichess specification (no AGPL lila code copied).
  */
 export function classifyWithRules(
   params: {
@@ -132,7 +216,7 @@ export function classifyWithRules(
     mateBeforeMover: number | null;
     mateAfterMover: number | null;
   },
-  _rules: ClassificationRulesConfig
+  rules: RulesThresholdInput = DEFAULT_CLASSIFICATION_RULES
 ): {
   primary: MoveClassification;
   secondary: MoveClassification | null;
@@ -144,32 +228,133 @@ export function classifyWithRules(
     epBeforeMover,
     epAfterMover,
     cpLoss,
+    evalBeforeMover,
+    evalAfterMover,
     mateBeforeMover,
     mateAfterMover,
   } = params;
 
-  // Convert Expected Points [0, 1] to Lichess Winning Chances [-1, +1], clamping mates to edges
-  const wcBefore =
-    mateBeforeMover !== null ? (mateBeforeMover > 0 ? 1 : -1) : 2 * epBeforeMover - 1;
-  const wcAfter =
-    mateAfterMover !== null ? (mateAfterMover > 0 ? 1 : -1) : 2 * epAfterMover - 1;
+  const inaccuracyThreshold =
+    Number.isFinite(rules?.inaccuracyMaxLoss) && rules.inaccuracyMaxLoss > 0
+      ? rules.inaccuracyMaxLoss
+      : LICHESS_DEFAULT_THRESHOLDS.inaccuracy;
+  const mistakeThreshold =
+    Number.isFinite(rules?.mistakeMaxLoss) && rules.mistakeMaxLoss > inaccuracyThreshold
+      ? rules.mistakeMaxLoss
+      : Math.max(LICHESS_DEFAULT_THRESHOLDS.mistake, Number((inaccuracyThreshold + 0.05).toFixed(4)));
+  const blunderThreshold =
+    typeof rules?.blunderMinLoss === 'number' &&
+    Number.isFinite(rules.blunderMinLoss) &&
+    rules.blunderMinLoss > mistakeThreshold
+      ? rules.blunderMinLoss
+      : Math.round((mistakeThreshold + 0.1) * 10000) / 10000;
+
+  const EPS = 1e-9;
+
+  // ── Mate transition rules (mover-relative) ────────────────────────────────
+  const hadMateFor = mateBeforeMover !== null && mateBeforeMover > 0;
+  const hadMateAgainst = mateBeforeMover !== null && mateBeforeMover < 0;
+  const hasMateFor = mateAfterMover !== null && mateAfterMover > 0;
+  const hasMateAgainst = mateAfterMover !== null && mateAfterMover < 0;
+  const deliveredCheckmate = mateAfterMover === 0;
+
+  // Delivered immediate checkmate — always best.
+  if (deliveredCheckmate) {
+    return {
+      primary: 'best',
+      secondary: null,
+      reason: `${san} delivers checkmate.`,
+    };
+  }
+
+  // Mate created against mover (entered forced mate when previously not being mated).
+  if (hasMateAgainst && !hadMateAgainst) {
+    // From a winning mate, equal, or mildly worse position -> blunder.
+    // From an already badly losing position (e.g. -800) -> mistake (still never "best").
+    if (hadMateFor || evalBeforeMover >= -200) {
+      return {
+        primary: 'blunder',
+        secondary: null,
+        reason: `Blunder (??) — allows forced mate in ${Math.abs(mateAfterMover!)}. ${bestMoveSan} was best.`,
+      };
+    }
+    return {
+      primary: 'mistake',
+      secondary: null,
+      reason: `Mistake (?) — entered forced mate in ${Math.abs(mateAfterMover!)} from a lost position. ${bestMoveSan} resisted longer.`,
+    };
+  }
+
+  // Mate lost (had forced mate FOR mover, no longer has forced mate FOR mover).
+  if (hadMateFor && !hasMateFor) {
+    if (hasMateAgainst) {
+      return {
+        primary: 'blunder',
+        secondary: null,
+        reason: `Blunder (??) — threw away forced mate in ${mateBeforeMover} and allowed mate in ${Math.abs(mateAfterMover!)}.`,
+      };
+    }
+    if (evalAfterMover < 200) {
+      return {
+        primary: 'blunder',
+        secondary: null,
+        reason: `Blunder (??) — lost forced mate in ${mateBeforeMover}. ${bestMoveSan} was best.`,
+      };
+    }
+    return {
+      primary: 'mistake',
+      secondary: null,
+      reason: `Mistake (?) — lost forced mate in ${mateBeforeMover} (still better at +${(evalAfterMover / 100).toFixed(1)}). ${bestMoveSan} forced mate.`,
+    };
+  }
+
+  // Already lost (still forced mate against) — no false blunder.
+  if (hadMateAgainst && hasMateAgainst) {
+    return {
+      primary: 'best',
+      secondary: null,
+      reason: `${san} stays in a forced mate against.`,
+    };
+  }
+
+  // Already winning (still forced mate for) — no false blunder.
+  if (hadMateFor && hasMateFor) {
+    return {
+      primary: 'best',
+      secondary: null,
+      reason: `${san} maintains a forced mate in ${mateAfterMover}.`,
+    };
+  }
+
+  // Escaped a forced mate against — always clean.
+  if (hadMateAgainst && !hasMateAgainst) {
+    return {
+      primary: 'best',
+      secondary: null,
+      reason: `${san} escapes the forced mate.`,
+    };
+  }
+
+  // ── Standard centipawn Winning Chances classification ─────────────────────
+  const wcBefore = 2 * epBeforeMover - 1;
+  const wcAfter = 2 * epAfterMover - 1;
   const deltaWc = Math.max(0, wcBefore - wcAfter);
 
-  if (deltaWc >= 0.3) {
+  if (deltaWc + EPS >= blunderThreshold) {
     return {
       primary: 'blunder',
       secondary: null,
       reason: `Blunder (??) — winning chances dropped by ${(deltaWc * 100).toFixed(0)}%. ${bestMoveSan} was best.`,
     };
   }
-  if (deltaWc >= 0.2) {
+  if (deltaWc + EPS >= mistakeThreshold) {
     return {
       primary: 'mistake',
       secondary: null,
       reason: `Mistake (?) — winning chances dropped by ${(deltaWc * 100).toFixed(0)}% (-${(cpLoss / 100).toFixed(1)}). ${bestMoveSan} was better.`,
     };
   }
-  if (deltaWc >= 0.1) {
+  if (deltaWc + EPS >= inaccuracyThreshold) {
     return {
       primary: 'inaccuracy',
       secondary: null,
@@ -313,6 +498,8 @@ export async function runFullGameAnalysis(
   const blackCounts = emptyCounts();
   const whiteAccs: number[] = [];
   const blackAccs: number[] = [];
+  const whiteWinPcts: number[] = [];
+  const blackWinPcts: number[] = [];
   const whiteCpLosses: number[] = [];
   const blackCpLosses: number[] = [];
 
@@ -385,10 +572,12 @@ export async function runFullGameAnalysis(
     if (m.color === 'w') {
       whiteCounts[primary]++;
       whiteAccs.push(accuracy);
+      whiteWinPcts.push(epBeforeMover * 100);
       whiteCpLosses.push(Math.min(1000, cpLoss));
     } else {
       blackCounts[primary]++;
       blackAccs.push(accuracy);
+      blackWinPcts.push(epBeforeMover * 100);
       blackCpLosses.push(Math.min(1000, cpLoss));
     }
 
@@ -435,8 +624,8 @@ export async function runFullGameAnalysis(
   const avg = (arr: number[]) =>
     arr.length ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null;
 
-  const whiteAccuracy = aggregateLichessAccuracy(whiteAccs) ?? 100;
-  const blackAccuracy = aggregateLichessAccuracy(blackAccs) ?? 100;
+  const whiteAccuracy = aggregateLichessAccuracy(whiteAccs, whiteWinPcts) ?? 100;
+  const blackAccuracy = aggregateLichessAccuracy(blackAccs, blackWinPcts) ?? 100;
   const whiteAcpl = Math.round(
     whiteCpLosses.length ? whiteCpLosses.reduce((a, b) => a + b, 0) / whiteCpLosses.length : 0
   );
@@ -473,8 +662,8 @@ export async function runFullGameAnalysis(
     blackAccuracy,
     whiteAcpl,
     blackAcpl,
-    whiteEstimatedElo: estimateExpectedElo(whiteAccuracy, whiteAcpl, whiteAccs.length),
-    blackEstimatedElo: estimateExpectedElo(blackAccuracy, blackAcpl, blackAccs.length),
+    whiteEstimatedElo: 0,
+    blackEstimatedElo: 0,
     whiteCounts,
     blackCounts,
     phasePerformance,

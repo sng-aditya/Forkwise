@@ -285,7 +285,7 @@
   outline-offset: 3px;
 }
 .fw-app :is(button, select, summary) { cursor: pointer; }
-.fw-app button:not(.fw-move-cell), .fw-app select, .fw-app summary {
+.fw-app button:not(.fw-move-cell):not([role="switch"]):not(.fw-compact-btn), .fw-app select, .fw-app summary {
   min-height: 40px;
 }
 .fw-app button:disabled { cursor: default; }
@@ -527,7 +527,7 @@
   z-index: 2;
 }
 .fw-play-setup > div:first-child > .inline-flex { flex-wrap: wrap; }
-.fw-play-setup button { min-height: 44px; }
+.fw-play-setup button:not(.fw-compact-btn) { min-height: 44px; }
 .fw-loading { padding: 24px; color: var(--muted, #b4c2b7); }
 .fw-setup-error, [role="alert"] { overflow-wrap: anywhere; }
 .fw-empty-state { max-width: 540px; margin-inline: auto; }

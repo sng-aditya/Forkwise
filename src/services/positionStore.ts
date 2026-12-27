@@ -1,3 +1,5 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
 export type PositionVisibility = 'public' | 'unlisted' | 'private';
 
 export interface SavedPositionRecord {
@@ -17,6 +19,23 @@ export interface SavedPositionRecord {
 }
 
 const POSITIONS_KEY = 'forkwise_shared_positions_v1';
+
+const supabaseUrl = (import.meta.env?.VITE_SUPABASE_URL || '')
+  .replace(/\/rest\/v1\/?$/, '')
+  .replace(/\/+$/, '');
+const supabaseAnonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY || '';
+
+let supabaseClient: SupabaseClient | null = null;
+
+function getSupabaseClient(): SupabaseClient | null {
+  if (!supabaseUrl || !supabaseAnonKey) return null;
+  if (!supabaseClient) {
+    supabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabaseClient;
+}
 
 function generatePositionId(): string {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -52,6 +71,12 @@ function saveAllPositions(records: SavedPositionRecord[]) {
   }
 }
 
+function cacheLocalPosition(record: SavedPositionRecord) {
+  const all = loadAllPositions().filter((p) => p.position_id !== record.position_id);
+  all.unshift(record);
+  saveAllPositions(all.slice(0, 100));
+}
+
 export function saveSharedPosition(
   input: Omit<SavedPositionRecord, 'position_id' | 'created_at' | 'status'>
 ): SavedPositionRecord {
@@ -61,14 +86,108 @@ export function saveSharedPosition(
     status: 'confirmed',
     created_at: new Date().toISOString(),
   };
-  const all = loadAllPositions();
-  all.unshift(record);
-  saveAllPositions(all.slice(0, 100));
+  cacheLocalPosition(record);
+  return record;
+}
+
+export async function saveSharedPositionAsync(
+  recordOrInput:
+    | SavedPositionRecord
+    | Omit<SavedPositionRecord, 'position_id' | 'created_at' | 'status'>
+): Promise<SavedPositionRecord> {
+  const record: SavedPositionRecord =
+    'position_id' in recordOrInput && recordOrInput.position_id
+      ? recordOrInput
+      : {
+          ...recordOrInput,
+          position_id: generatePositionId(),
+          status: 'confirmed',
+          created_at: new Date().toISOString(),
+        };
+
+  // Persist immediately in localStorage so sharing works offline and instantaneously.
+  cacheLocalPosition(record);
+
+  const client = getSupabaseClient();
+  if (!client || record.visibility === 'private') {
+    return record;
+  }
+
+  try {
+    const { error } = await client.from('shared_positions').insert({
+      position_id: record.position_id,
+      owner_id: record.owner_id,
+      source_type: record.source_type,
+      fen: record.fen,
+      piece_placement: record.piece_placement,
+      orientation: record.orientation,
+      side_to_move: record.side_to_move,
+      castling_rights_known: record.castling_rights_known,
+      en_passant_known: record.en_passant_known,
+      recognition_confidence: record.recognition_confidence,
+      visibility: record.visibility,
+      status: record.status,
+      created_at: record.created_at,
+    });
+    if (error) {
+      console.warn('Could not sync shared position to Supabase:', error.message);
+    }
+  } catch (err) {
+    console.warn('Offline or Supabase unavailable while saving shared position:', err);
+  }
+
   return record;
 }
 
 export function getSharedPositionById(positionId: string): SavedPositionRecord | null {
   return loadAllPositions().find((p) => p.position_id === positionId) || null;
+}
+
+export async function loadSharedPositionAsync(
+  positionId: string
+): Promise<SavedPositionRecord | null> {
+  const local = getSharedPositionById(positionId);
+  if (local) return local;
+
+  const client = getSupabaseClient();
+  if (!client || !positionId) return null;
+
+  try {
+    const { data, error } = await client
+      .from('shared_positions')
+      .select(
+        'position_id, owner_id, source_type, fen, piece_placement, orientation, side_to_move, castling_rights_known, en_passant_known, recognition_confidence, visibility, status, created_at, expires_at'
+      )
+      .eq('position_id', positionId)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    if (data.expires_at && new Date(data.expires_at).getTime() <= Date.now()) {
+      return null;
+    }
+
+    const record: SavedPositionRecord = {
+      position_id: data.position_id,
+      owner_id: data.owner_id,
+      source_type: data.source_type,
+      fen: data.fen,
+      piece_placement: data.piece_placement,
+      orientation: data.orientation,
+      side_to_move: data.side_to_move,
+      castling_rights_known: Boolean(data.castling_rights_known),
+      en_passant_known: Boolean(data.en_passant_known),
+      recognition_confidence: Number(data.recognition_confidence ?? 1),
+      visibility: data.visibility,
+      status: data.status,
+      created_at: data.created_at,
+    };
+
+    cacheLocalPosition(record);
+    return record;
+  } catch (err) {
+    console.warn('Offline or Supabase unavailable while loading shared position:', err);
+    return null;
+  }
 }
 
 export function deleteSharedPosition(positionId: string) {

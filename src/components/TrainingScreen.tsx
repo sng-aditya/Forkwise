@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Chess } from 'chess.js';
 import {
   CheckCircle2,
@@ -18,6 +18,14 @@ import {
   type PuzzleDifficulty,
 } from '../data/puzzlesBank';
 import { fetchLichessDailyPuzzle, type LichessDailyPuzzle } from '../services/lichessApi';
+import {
+  addMistakeCards,
+  extractMistakesFromMoves,
+  getDueMistakeCards,
+  loadMistakeCards,
+  recordMistakeReview,
+  type MistakeCard,
+} from '../services/mistakeQueue';
 import type { BoardTheme, PieceTheme, SavedGame } from '../types/chess';
 import { extractTrainingPuzzles } from '../utils/insights';
 import { soundEngine } from '../utils/sound';
@@ -26,6 +34,22 @@ import { ChessBoard } from './ChessBoard';
 const DAILY_GOAL = 5;
 const STREAK_KEY = 'forkwise_training_streak_v1';
 const SOLVED_KEY = 'forkwise_solved_puzzles_v1';
+
+const DIFFICULTY_OPTIONS: ReadonlyArray<{ id: PuzzleDifficulty; label: string }> = [
+  { id: 'all', label: 'All Levels' },
+  { id: 'beginner', label: 'Beginner' },
+  { id: 'intermediate', label: 'Intermediate' },
+  { id: 'advanced', label: 'Advanced' },
+  { id: 'gm', label: 'GM' },
+];
+
+const CATEGORY_OPTIONS: ReadonlyArray<{ id: PuzzleCategory; label: string }> = [
+  { id: 'all', label: 'All Themes' },
+  { id: 'mate1', label: 'Mate in 1' },
+  { id: 'mate2', label: 'Mate in 2' },
+  { id: 'mate3', label: 'Mate in 3' },
+  { id: 'tactics', label: 'Tactics' },
+];
 
 function loadSolvedIds(): Set<string> {
   try {
@@ -93,14 +117,17 @@ interface UnifiedPuzzle {
   playedSan?: string;
   classification?: string;
   hint: string;
+  mistakeCardId?: string;
+  leitnerBox?: number;
+  intervalDays?: number;
 }
 
 const AFFIRMATIONS = [
-  'Brilliant find — that was the exact right move!',
+  'Clean find — that was the exact right move.',
   'Sharp vision! You spotted the winning continuation.',
   'Nailed it! Strong calculation.',
-  'Spot on! That keeps maximum pressure on your opponent.',
-  'Well played! Clean and accurate execution.',
+  'Spot on! Maximum pressure maintained.',
+  'Well played! Accurate and decisive execution.',
 ];
 
 interface TrainingScreenProps {
@@ -126,8 +153,36 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     () => allGamePuzzles.filter((p) => !solvedIds.has(p.id)),
     [allGamePuzzles, solvedIds]
   );
+
+  // Sync analyzed game blunders/mistakes into the Leitner spaced-repetition queue
+  const [mistakeCards, setMistakeCards] = useState<MistakeCard[]>(() => loadMistakeCards());
+  const [dueMistakes, setDueMistakes] = useState<MistakeCard[]>(() => getDueMistakeCards());
+  const [reviewOutcome, setReviewOutcome] = useState<{
+    correct: boolean;
+    intervalDays: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const extracted: MistakeCard[] = [];
+    for (const g of games) {
+      if (!g.analysisSummary || !g.analysisSummary.moves.length) continue;
+      const label = `${g.white || 'White'} vs ${g.black || 'Black'}`;
+      extracted.push(...extractMistakesFromMoves(g.id, g.analysisSummary.moves, label));
+    }
+    if (extracted.length > 0) {
+      const merged = addMistakeCards(extracted);
+      setMistakeCards(merged);
+      setDueMistakes(getDueMistakeCards());
+    }
+  }, [games]);
+
+  const refreshMistakeQueue = useCallback(() => {
+    setMistakeCards(loadMistakeCards());
+    setDueMistakes(getDueMistakeCards());
+  }, []);
+
   const [source, setSource] = useState<'mistakes' | 'practice' | 'daily'>(
-    gamePuzzles.length > 0 ? 'mistakes' : 'practice'
+    dueMistakes.length > 0 || gamePuzzles.length > 0 ? 'mistakes' : 'practice'
   );
   const [difficulty, setDifficulty] = useState<PuzzleDifficulty>('all');
   const [category, setCategory] = useState<PuzzleCategory>('all');
@@ -140,20 +195,21 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const [lastAttempt, setLastAttempt] = useState<{ san: string; to: string } | null>(null);
   const [streakState, setStreakState] = useState<StreakState>(() => loadStreak());
 
-  // Live board position & step inside multi-move puzzles (allows showing wrong moves!)
+  // Live board position & step inside multi-move puzzles (allows showing wrong moves)
   const [stepIdx, setStepIdx] = useState(0);
   const [displayFen, setDisplayFen] = useState<string>(new Chess().fen());
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
 
-  const filteredBank = useMemo(() => {
-    const unsolved = PUZZLE_BANK.filter((p) => {
-      if (solvedIds.has(p.id)) return false;
-      const okDiff = difficulty === 'all' || p.difficulty === difficulty;
-      const okCat = category === 'all' || p.category === category;
-      return okDiff && okCat;
-    });
-    return unsolved;
-  }, [difficulty, category, solvedIds]);
+  const filteredBank = useMemo(
+    () =>
+      PUZZLE_BANK.filter((p) => {
+        if (solvedIds.has(p.id)) return false;
+        const okDiff = difficulty === 'all' || p.difficulty === difficulty;
+        const okCat = category === 'all' || p.category === category;
+        return okDiff && okCat;
+      }),
+    [difficulty, category, solvedIds]
+  );
 
   useEffect(() => {
     if (!initialPuzzleId || gamePuzzles.length === 0) return;
@@ -211,6 +267,22 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         hint: p.hint,
       };
     }
+    if (dueMistakes.length > 0) {
+      const card = dueMistakes[index % dueMistakes.length];
+      return {
+        id: card.id,
+        label: card.gameLabel,
+        playerColor: card.playerColor,
+        fenStart: card.fenBefore,
+        solutionUci: [card.bestMoveUci],
+        playedSan: card.playedSan,
+        classification: card.classification,
+        hint: card.reason,
+        mistakeCardId: card.id,
+        leitnerBox: card.box,
+        intervalDays: card.intervalDays,
+      };
+    }
     if (gamePuzzles.length === 0) return null;
     const g = gamePuzzles[index % gamePuzzles.length];
     return {
@@ -223,7 +295,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       classification: g.classification,
       hint: g.reason,
     };
-  }, [source, dailyPuzzle, filteredBank, gamePuzzles, index]);
+  }, [source, dailyPuzzle, filteredBank, dueMistakes, gamePuzzles, index]);
 
   // Reset displayed board whenever the active puzzle changes
   useEffect(() => {
@@ -234,6 +306,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       setShowSolution(false);
       setLastAttempt(null);
       setLastMove(null);
+      setReviewOutcome(null);
     }
   }, [current]);
 
@@ -253,23 +326,51 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     }
   }, [displayFen, expectedUci]);
 
-  const handleRetry = () => {
+  const handleRetry = useCallback(() => {
     if (!current) return;
     setDisplayFen(current.fenStart);
     setStepIdx(0);
     setStatus('playing');
     setLastAttempt(null);
     setLastMove(null);
-  };
+  }, [current]);
 
-  const handleNext = (random = false) => {
-    const len = source === 'practice' ? filteredBank.length : gamePuzzles.length;
-    if (len > 0) {
-      setIndex((i) =>
-        random && len > 1 ? Math.floor(Math.random() * len) : (i + 1) % len
-      );
-    }
-  };
+  const handleNext = useCallback(
+    (random = false) => {
+      if (source === 'mistakes') {
+        refreshMistakeQueue();
+      }
+      const mistakesLen = dueMistakes.length > 0 ? dueMistakes.length : gamePuzzles.length;
+      const len = source === 'practice' ? filteredBank.length : mistakesLen;
+      if (len > 0) {
+        setIndex((i) =>
+          random && len > 1 ? Math.floor(Math.random() * len) : (i + 1) % len
+        );
+      }
+    },
+    [source, filteredBank.length, dueMistakes.length, gamePuzzles.length, refreshMistakeQueue]
+  );
+
+  // Smooth keyboard ergonomics for puzzle flow
+  useEffect(() => {
+    if (!current) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'r' || event.key === 'R') {
+        handleRetry();
+      } else if (event.key === 'h' || event.key === 'H') {
+        setShowSolution((s) => !s);
+      } else if (event.key === 'ArrowRight' && source !== 'daily' && status !== 'playing') {
+        handleNext(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [current, handleNext, handleRetry, source, status]);
 
   const handleMove = (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n'): boolean => {
     if (!current || status === 'correct' || status === 'wrong') return false;
@@ -279,7 +380,6 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       if (!m) return false;
 
       const uci = `${m.from}${m.to}${m.promotion || ''}`;
-      // Always animate the user's legal move on the board (even if wrong!)
       setDisplayFen(chess.fen());
       setLastMove({ from: m.from, to: m.to });
 
@@ -293,13 +393,26 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         soundEngine.playIllegal();
         setLastAttempt({ san: m.san, to: m.to });
         setStatus('wrong');
+        if (current.mistakeCardId) {
+          const updated = recordMistakeReview(current.mistakeCardId, false);
+          if (updated) {
+            setReviewOutcome({ correct: false, intervalDays: updated.intervalDays });
+            setMistakeCards(loadMistakeCards());
+          }
+        }
         return true;
       }
 
-      // Correct move!
       if (chess.isCheckmate() || stepIdx + 1 >= current.solutionUci.length) {
         soundEngine.playPromote();
         setStatus('correct');
+        if (current.mistakeCardId) {
+          const updated = recordMistakeReview(current.mistakeCardId, true);
+          if (updated) {
+            setReviewOutcome({ correct: true, intervalDays: updated.intervalDays });
+            setMistakeCards(loadMistakeCards());
+          }
+        }
         if (!solvedIds.has(current.id)) {
           setSolvedIds((prev) => {
             const next = new Set(prev).add(current.id);
@@ -311,7 +424,6 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         return true;
       }
 
-      // Multi-move puzzle: play the opponent's forced reply automatically!
       soundEngine.playMove();
       const oppUci = current.solutionUci[stepIdx + 1];
       setTimeout(() => {
@@ -340,7 +452,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   };
 
   const solutionArrow =
-    current && expectedUci && (showSolution || (status === 'wrong' && showSolution))
+    current && expectedUci && showSolution
       ? { from: expectedUci.slice(0, 2), to: expectedUci.slice(2, 4) }
       : null;
 
@@ -354,132 +466,226 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const goalPct = Math.min(100, Math.round((streakState.solvedToday / DAILY_GOAL) * 100));
 
   return (
-    <div className="max-w-[1160px] mx-auto px-4 py-6 flex flex-col gap-5">
-      {/* Top Source & Filters Bar */}
+    <div className="max-w-[1160px] mx-auto px-4 py-5 flex flex-col gap-4">
+      {/* Top Source Tabs & Streak Counter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center bg-slate-900 p-1 rounded-xl border border-white/10 gap-1">
+        <div
+          className="inline-flex flex-wrap items-center p-1 rounded-xl border gap-1"
+          style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
+          role="tablist"
+          aria-label="Puzzle source"
+        >
           <button
-            onClick={() => setSource('mistakes')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              source === 'mistakes' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'
-            }`}
+            type="button"
+            role="tab"
+            aria-selected={source === 'mistakes'}
+            onClick={() => {
+              setSource('mistakes');
+              refreshMistakeQueue();
+              setIndex(0);
+            }}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={
+              source === 'mistakes'
+                ? { background: 'var(--accent)', color: 'var(--on-accent)' }
+                : { color: 'var(--muted)' }
+            }
           >
             <Dumbbell className="w-3.5 h-3.5" />
-            My Mistakes ({gamePuzzles.length})
+            My Mistakes
+            {dueMistakes.length > 0 ? (
+              <span
+                className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none"
+                style={
+                  source === 'mistakes'
+                    ? { background: 'rgba(255,255,255,0.2)', color: 'var(--on-accent)' }
+                    : { background: 'var(--warn-soft, rgba(245,158,11,0.18))', color: 'var(--warn)' }
+                }
+              >
+                {dueMistakes.length} due
+              </span>
+            ) : (
+              <span className="tabular-nums opacity-85">
+                ({mistakeCards.length > 0 ? mistakeCards.length : gamePuzzles.length})
+              </span>
+            )}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={source === 'practice'}
             onClick={() => {
               setSource('practice');
               setIndex(0);
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              source === 'practice' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'
-            }`}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={
+              source === 'practice'
+                ? { background: 'var(--accent)', color: 'var(--on-accent)' }
+                : { color: 'var(--muted)' }
+            }
           >
             <Sparkles className="w-3.5 h-3.5" />
             Practice
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={source === 'daily'}
             onClick={() => setSource('daily')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-              source === 'daily' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white'
-            }`}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={
+              source === 'daily'
+                ? { background: 'var(--accent)', color: 'var(--on-accent)' }
+                : { color: 'var(--muted)' }
+            }
           >
             <Globe className="w-3.5 h-3.5" />
             Daily Puzzle
           </button>
         </div>
 
-        <div className="flex items-center gap-3 bg-slate-900/80 border border-white/10 rounded-xl px-3.5 py-2 text-xs">
-          <Flame className="w-4 h-4 text-amber-400" />
-          <span className="font-semibold text-white">
-            Daily Goal: {streakState.solvedToday}/{DAILY_GOAL}
+        <div
+          className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-xs border fw-tabular"
+          style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+        >
+          <Flame className="w-4 h-4 shrink-0" style={{ color: 'var(--warn)' }} />
+          <span className="font-semibold" style={{ color: 'var(--text)' }}>
+            {streakState.solvedToday}/{DAILY_GOAL} solved
           </span>
-          <div className="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
-            <div className="h-full bg-emerald-500" style={{ width: `${goalPct}%` }} />
+          <div
+            className="w-16 h-1.5 rounded-full overflow-hidden"
+            style={{ background: 'var(--surface-inset)' }}
+            aria-hidden="true"
+          >
+            <div
+              className="h-full rounded-full transition-all"
+              style={{ width: `${goalPct}%`, background: 'var(--accent)' }}
+            />
           </div>
-          <span className="text-amber-300 font-bold">{streakState.streak}d streak</span>
+          <span className="font-bold" style={{ color: 'var(--warn)' }}>
+            {streakState.streak}d streak
+          </span>
         </div>
       </div>
 
-      {/* Practice Filters: Difficulty & Mate-in-1/2/3 */}
+      {/* Compact Difficulty & Theme Filter Pills */}
       {source === 'practice' && (
-        <div className="flex flex-wrap items-center gap-2 bg-slate-900/75 border border-white/10 rounded-xl p-3 text-xs">
-          <select
-            value={difficulty}
-            onChange={(e) => {
-              setDifficulty(e.target.value as PuzzleDifficulty);
-              setIndex(0);
-            }}
-            className="bg-slate-950 border border-white/15 rounded-lg px-3 py-1.5 text-white cursor-pointer"
-          >
-            <option value="all">All Levels</option>
-            <option value="beginner">Beginner (600–1100)</option>
-            <option value="intermediate">Intermediate (1100–1600)</option>
-            <option value="advanced">Advanced (1600–2100)</option>
-            <option value="gm">GM (2100+)</option>
-          </select>
+        <div
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5"
+          style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+        >
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Difficulty filter">
+            {DIFFICULTY_OPTIONS.map((opt) => {
+              const active = difficulty === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setDifficulty(opt.id);
+                    setIndex(0);
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors"
+                  style={{
+                    minHeight: 32,
+                    background: active ? 'var(--accent-soft)' : 'var(--surface-inset)',
+                    borderColor: active ? 'var(--accent)' : 'var(--line)',
+                    color: active ? 'var(--accent)' : 'var(--muted)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
-          <select
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value as PuzzleCategory);
-              setIndex(0);
-            }}
-            className="bg-slate-950 border border-white/15 rounded-lg px-3 py-1.5 text-white cursor-pointer"
-          >
-            <option value="all">All Themes</option>
-            <option value="mate1">Mate in 1</option>
-            <option value="mate2">Mate in 2</option>
-            <option value="mate3">Mate in 3</option>
-            <option value="tactics">Tactics</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Theme filter">
+            {CATEGORY_OPTIONS.map((opt) => {
+              const active = category === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setCategory(opt.id);
+                    setIndex(0);
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors"
+                  style={{
+                    minHeight: 32,
+                    background: active ? 'var(--accent-soft)' : 'var(--surface-inset)',
+                    borderColor: active ? 'var(--accent)' : 'var(--line)',
+                    color: active ? 'var(--accent)' : 'var(--muted)',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
 
-          <span className="ml-auto text-slate-400">
-            {filteredBank.length} matching puzzle(s)
+          <span className="text-[11px] font-medium tabular-nums" style={{ color: 'var(--subtle)' }}>
+            {filteredBank.length} left
           </span>
         </div>
       )}
 
       {source === 'daily' && loadingDaily && (
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-10 flex items-center justify-center gap-2 text-sm text-sky-300">
-          <Loader2 className="w-5 h-5 animate-spin" />
+        <div
+          className="border rounded-2xl p-10 flex items-center justify-center gap-2 text-sm"
+          style={{ background: 'var(--surface)', borderColor: 'var(--line)', color: 'var(--muted)' }}
+        >
+          <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--accent)' }} />
           Loading today&apos;s daily puzzle…
         </div>
       )}
 
       {!loadingDaily && !current && (
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-10 flex flex-col items-center gap-3 text-center">
-          <Dumbbell className="w-10 h-10 text-emerald-400" />
-          <h2 className="text-lg font-bold text-white">
+        <div
+          className="border rounded-2xl p-10 flex flex-col items-center gap-3 text-center"
+          style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+        >
+          <Dumbbell className="w-10 h-10" style={{ color: 'var(--accent)' }} />
+          <h2 className="text-lg font-bold" style={{ color: 'var(--text)' }}>
             {source === 'practice' && solvedIds.size > 0
-              ? 'All Matching Puzzles Completed!'
+              ? 'All Matching Puzzles Solved'
               : 'No Puzzles Ready'}
           </h2>
-          <p className="text-xs text-slate-400 max-w-md">
+          <p className="text-xs max-w-md" style={{ color: 'var(--muted)' }}>
             {source === 'mistakes'
-              ? 'Analyse a game to turn your blunders into puzzles, or switch to Practice!'
+              ? 'Analyse a game to turn your mistakes into custom puzzles, or switch to Practice.'
               : source === 'practice' && solvedIds.size > 0
-                ? 'Great work! Change filters or reset solved progress to replay them.'
+                ? 'Switch filters or reset solved progress to replay this set.'
                 : 'Could not load the daily puzzle right now. Please check your connection.'}
           </p>
           <div className="flex flex-wrap justify-center gap-2 mt-2">
             {solvedIds.size > 0 && (
               <button
+                type="button"
                 onClick={() => {
                   const empty = new Set<string>();
                   setSolvedIds(empty);
                   persistSolvedIds(empty);
                   setIndex(0);
                 }}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg border text-xs font-semibold cursor-pointer"
+                style={{
+                  background: 'var(--surface-inset)',
+                  borderColor: 'var(--line)',
+                  color: 'var(--text)',
+                }}
               >
-                Reset Solved Progress
+                Reset Progress
               </button>
             )}
             <button
+              type="button"
               onClick={onGoAnalyse}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer"
+              style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}
             >
               Analyse a Game
             </button>
@@ -488,26 +694,54 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       )}
 
       {current && (
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,560px)_minmax(300px,1fr)] gap-6 items-start justify-center">
-          <div className="w-full max-w-[560px] mx-auto flex flex-col items-center gap-2.5 shrink-0">
-            <div
-              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold border shadow-sm ${
-                current.playerColor === 'w'
-                  ? 'bg-slate-100 text-slate-900 border-slate-300'
-                  : 'bg-slate-900 text-white border-white/20'
-              }`}
-            >
-              <span
-                className={`w-3 h-3 rounded-full border ${
+        <div className="grid grid-cols-1 lg:grid-cols-[540px_minmax(320px,1fr)] gap-6 items-start justify-center">
+          {/* Locked-width board column so feedback banners NEVER resize the board */}
+          <div className="w-full max-w-[540px] mx-auto flex flex-col items-center gap-2.5 shrink-0">
+            <div className="w-full flex items-center justify-between gap-2 min-h-[34px]">
+              <div
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold border"
+                style={
                   current.playerColor === 'w'
-                    ? 'bg-white border-slate-400'
-                    : 'bg-slate-950 border-slate-500'
-                }`}
-              />
-              {current.playerColor === 'w' ? 'White to move' : 'Black to move'}
+                    ? {
+                        background: '#f4f5f2',
+                        color: '#192219',
+                        borderColor: '#cfd5cd',
+                      }
+                    : {
+                        background: '#191b1d',
+                        color: '#f0f1ee',
+                        borderColor: '#495054',
+                      }
+                }
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full border shrink-0"
+                  style={
+                    current.playerColor === 'w'
+                      ? { background: '#ffffff', borderColor: '#8d968e' }
+                      : { background: '#101214', borderColor: '#6f7774' }
+                  }
+                />
+                {current.playerColor === 'w' ? 'White to move' : 'Black to move'}
+              </div>
+
+              {current.rating && (
+                <span
+                  className="text-xs font-mono font-bold tabular-nums px-2.5 py-1 rounded-full border"
+                  style={{
+                    background: 'var(--surface)',
+                    borderColor: 'var(--line)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  {current.rating}
+                </span>
+              )}
             </div>
 
-            <div className="w-full aspect-square">
+            <div className="w-full aspect-square shrink-0">
               <ChessBoard
                 fen={displayFen}
                 orientation={current.playerColor}
@@ -523,106 +757,211 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             </div>
           </div>
 
-          <div className="w-full min-w-0 bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-3">
+          {/* Side panel */}
+          <div
+            className="w-full min-w-0 border rounded-2xl p-5 flex flex-col gap-3.5"
+            style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+          >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-emerald-400 shrink-0" />
-                {source === 'daily' ? 'Daily Puzzle' : source === 'practice' ? current.label : title}
+              <h2
+                className="text-lg font-bold flex items-center gap-2 min-w-0"
+                style={{ color: 'var(--text)' }}
+              >
+                <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
+                <span className="truncate">
+                  {source === 'daily'
+                    ? 'Daily Puzzle'
+                    : source === 'practice'
+                      ? current.label
+                      : title}
+                </span>
               </h2>
-              {current.rating && (
-                <span className="text-xs font-mono font-bold text-amber-300 bg-amber-500/15 px-2.5 py-1 rounded-full shrink-0">
-                  {current.rating}
+              {source === 'practice' && filteredBank.length > 0 && (
+                <span className="text-xs font-mono tabular-nums shrink-0" style={{ color: 'var(--subtle)' }}>
+                  {(index % filteredBank.length) + 1}/{filteredBank.length}
                 </span>
               )}
             </div>
 
-            <div className="bg-slate-950/70 border border-white/10 rounded-xl p-3 text-xs">
-              <div className="text-slate-400">
-                {source === 'mistakes' ? current.label : current.playerColor === 'w' ? 'White to find the best move' : 'Black to find the best move'}
+            <div
+              className="border rounded-xl p-3 text-xs"
+              style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
+            >
+              <div style={{ color: 'var(--muted)' }}>
+                {source === 'mistakes'
+                  ? current.label
+                  : current.playerColor === 'w'
+                    ? 'Find the strongest move for White.'
+                    : 'Find the strongest move for Black.'}
               </div>
               {source === 'mistakes' && current.playedSan && (
-                <div className="text-slate-300 mt-1">
+                <div className="mt-1" style={{ color: 'var(--text)' }}>
                   You played{' '}
-                  <span className="font-mono font-bold text-red-400">{current.playedSan}</span> (
-                  {current.classification}). Find the stronger continuation!
+                  <span className="font-mono font-bold" style={{ color: 'var(--danger)' }}>
+                    {current.playedSan}
+                  </span>{' '}
+                  ({current.classification}). Find the better move.
                 </div>
               )}
             </div>
 
-            {status === 'correct' && (
-              <div className="bg-emerald-500/15 border border-emerald-500/35 rounded-xl p-4 text-xs text-emerald-200 flex flex-col gap-3">
-                <div className="flex items-start gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-bold text-white text-sm">
-                      {AFFIRMATIONS[index % AFFIRMATIONS.length]}
-                    </div>
-                    <p className="mt-1 text-emerald-100/90 leading-relaxed">{current.hint}</p>
-                  </div>
+            {/* Stable-height feedback slot prevents panel height jitter */}
+            <div className="min-h-[120px] flex flex-col gap-2.5">
+              {status === 'playing' && !showSolution && (
+                <div
+                  className="flex-1 rounded-xl border border-dashed p-4 flex items-center justify-center text-center text-xs"
+                  style={{ borderColor: 'var(--line)', color: 'var(--subtle)' }}
+                >
+                  Make your move on the board. Press <kbd className="mx-1 px-1.5 py-0.5 rounded font-mono text-[10px]" style={{ background: 'var(--surface-inset)', color: 'var(--muted)' }}>H</kbd> for a hint or <kbd className="mx-1 px-1.5 py-0.5 rounded font-mono text-[10px]" style={{ background: 'var(--surface-inset)', color: 'var(--muted)' }}>R</kbd> to reset.
                 </div>
-                {source !== 'daily' && (
-                  <button
-                    onClick={() => handleNext(false)}
-                    className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    Next Puzzle
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            )}
+              )}
 
-            {status === 'wrong' && lastAttempt && (
-              <div className="bg-red-500/15 border border-red-500/35 rounded-xl p-4 text-xs text-red-200 flex flex-col gap-3">
-                <div>
-                  <div className="font-bold text-white text-sm">
-                    Not quite — <span className="font-mono text-red-300">{lastAttempt.san}</span> isn&apos;t the best move.
+              {status === 'correct' && (
+                <div
+                  className="border rounded-xl p-4 text-xs flex flex-col gap-3"
+                  style={{
+                    background: 'var(--accent-soft)',
+                    borderColor: 'var(--accent)',
+                    color: 'var(--text)',
+                  }}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                    <div>
+                      <div className="font-bold text-sm">
+                        {AFFIRMATIONS[index % AFFIRMATIONS.length]}
+                      </div>
+                      <p className="mt-1 leading-relaxed" style={{ color: 'var(--muted)' }}>
+                        {current.hint}
+                      </p>
+                      {reviewOutcome?.correct && (
+                        <p
+                          className="mt-1.5 text-[11px] font-semibold tabular-nums"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          Spaced repetition: next review in {reviewOutcome.intervalDays}d
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-red-100/85 mt-1">
-                    Take it back to find a stronger move, or skip ahead to the next puzzle.
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={handleRetry}
-                    className="py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Retry
-                  </button>
                   {source !== 'daily' && (
                     <button
+                      type="button"
                       onClick={() => handleNext(false)}
-                      className="py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}
                     >
                       Next Puzzle
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   )}
                 </div>
-              </div>
-            )}
+              )}
 
-            {showSolution && status !== 'correct' && (
-              <div className="bg-sky-500/15 border border-sky-500/30 rounded-xl p-3 text-xs text-sky-200">
-                Best move:{' '}
-                <span className="font-mono font-bold text-white">{expectedSan}</span>
-                <p className="mt-1 text-sky-100/90">{current.hint}</p>
-              </div>
-            )}
+              {status === 'wrong' && lastAttempt && (
+                <div
+                  className="border rounded-xl p-4 text-xs flex flex-col gap-3"
+                  style={{
+                    background: 'var(--danger-soft)',
+                    borderColor: 'var(--danger)',
+                    color: 'var(--text)',
+                  }}
+                >
+                  <div>
+                    <div className="font-bold text-sm">
+                      Not quite —{' '}
+                      <span className="font-mono" style={{ color: 'var(--danger)' }}>
+                        {lastAttempt.san}
+                      </span>{' '}
+                      misses the idea.
+                    </div>
+                    <p className="mt-1" style={{ color: 'var(--muted)' }}>
+                      Retry to find the winning move, or move on to the next puzzle.
+                    </p>
+                    {reviewOutcome && !reviewOutcome.correct && (
+                      <p
+                        className="mt-1.5 text-[11px] font-semibold tabular-nums"
+                        style={{ color: 'var(--danger)' }}
+                      >
+                        Spaced repetition reset to {reviewOutcome.intervalDays}d interval.
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRetry}
+                      className="py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      style={{
+                        background: 'var(--surface)',
+                        borderColor: 'var(--line)',
+                        color: 'var(--text)',
+                      }}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Retry
+                    </button>
+                    {source !== 'daily' && (
+                      <button
+                        type="button"
+                        onClick={() => handleNext(false)}
+                        className="py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}
+                      >
+                        Next Puzzle
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
-            <div className="flex flex-wrap gap-2 pt-2">
+              {showSolution && status !== 'correct' && (
+                <div
+                  className="border rounded-xl p-3 text-xs"
+                  style={{
+                    background: 'var(--surface-inset)',
+                    borderColor: 'var(--line-strong)',
+                    color: 'var(--text)',
+                  }}
+                >
+                  Best move:{' '}
+                  <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>
+                    {expectedSan}
+                  </span>
+                  <p className="mt-1" style={{ color: 'var(--muted)' }}>
+                    {current.hint}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Action bar */}
+            <div className="flex flex-wrap gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
               <button
+                type="button"
                 onClick={handleRetry}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  background: 'var(--surface-inset)',
+                  borderColor: 'var(--line)',
+                  color: 'var(--text)',
+                }}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Retry
               </button>
 
               <button
+                type="button"
                 onClick={() => setShowSolution((s) => !s)}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                aria-pressed={showSolution}
+                className="px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  background: showSolution ? 'var(--accent-soft)' : 'var(--surface-inset)',
+                  borderColor: showSolution ? 'var(--accent)' : 'var(--line)',
+                  color: showSolution ? 'var(--accent)' : 'var(--text)',
+                }}
               >
                 <Eye className="w-3.5 h-3.5" />
                 {showSolution ? 'Hide Hint' : 'Hint'}
@@ -631,15 +970,24 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
               {source !== 'daily' && (
                 <>
                   <button
+                    type="button"
                     onClick={() => handleNext(true)}
-                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center justify-center cursor-pointer"
+                    style={{
+                      background: 'var(--surface-inset)',
+                      borderColor: 'var(--line)',
+                      color: 'var(--muted)',
+                    }}
+                    aria-label="Random puzzle"
                     title="Random puzzle"
                   >
                     <Shuffle className="w-3.5 h-3.5" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleNext(false)}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer ml-auto"
+                    className="px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer ml-auto"
+                    style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}
                   >
                     Next Puzzle
                     <ChevronRight className="w-4 h-4" />

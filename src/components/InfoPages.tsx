@@ -8,6 +8,7 @@ interface InfoPageProps {
 export const AboutUsPage: React.FC<InfoPageProps> = ({ onBack }) => (
   <div className="max-w-[900px] mx-auto px-4 py-8 flex flex-col gap-6">
     <button
+      type="button"
       onClick={onBack}
       className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white w-fit cursor-pointer"
     >
@@ -59,6 +60,7 @@ export const AboutUsPage: React.FC<InfoPageProps> = ({ onBack }) => (
 export const PrivacyPolicyPage: React.FC<InfoPageProps> = ({ onBack }) => (
   <div className="max-w-[900px] mx-auto px-4 py-8 flex flex-col gap-6">
     <button
+      type="button"
       onClick={onBack}
       className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white w-fit cursor-pointer"
     >

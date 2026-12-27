@@ -1,3 +1,8 @@
+/* ==========================================================================
+   Forkwise Design System & Visual Refinements
+   Dark charcoal / emerald soul with harmonious light mode support.
+   ========================================================================== */
+
 /* Shared visual tokens */
 .fw-app {
   --page: #151719;
@@ -5,6 +10,7 @@
   --surface-raised: #2a2e31;
   --surface-inset: #191b1d;
   --line: #363b3e;
+  --line-strong: #495054;
   --text: #f0f1ee;
   --muted: #b1b7b4;
   --subtle: #929a96;
@@ -12,48 +18,159 @@
   --accent-hover: #bfd9b2;
   --on-accent: #192219;
   --accent-soft: #303c30;
+  --danger: #f87171;
+  --danger-soft: rgb(239 68 68 / 14%);
+  --warn: #fbbf24;
+  --warn-soft: rgb(245 158 11 / 14%);
   --space-5: 24px;
   --space-6: 32px;
   --radius-control: 8px;
   --radius-panel: 12px;
-  --shadow-popover: 0 12px 32px rgb(0 0 0 / 24%);
+  --radius-pill: 9999px;
+  --shadow-card: 0 2px 10px rgb(0 0 0 / 22%);
+  --shadow-popover: 0 12px 32px rgb(0 0 0 / 30%);
+  --focus-ring: 0 0 0 2px var(--page), 0 0 0 4px var(--accent);
   --motion-fast: 140ms;
   --motion-normal: 180ms;
   --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-data: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-family: var(--font-ui);
+  color: var(--text);
+  overflow-x: clip;
 }
+
+/* Safe-area insets & overflow protection for notched phones and installed PWAs */
+.fw-app #workspace-content,
+.fw-app main {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fw-app > #workspace-content > header,
+.fw-app header.sticky {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.fw-app .mobile-bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  min-height: calc(58px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+.fw-app .mobile-bottom-nav > button {
+  min-width: 0;
+  min-height: 54px;
+  padding-block: 6px;
+  padding-inline: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1023px) {
+  .fw-app #workspace-content,
+  .fw-app main {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .fw-app.forkwise-light {
   --page: #f3f4f1;
-  --surface: #fff;
+  --surface: #ffffff;
   --surface-raised: #e8ece6;
   --surface-inset: #eef0ec;
   --line: #c9cfca;
+  --line-strong: #aeb7b0;
   --text: #202621;
   --muted: #505a53;
   --subtle: #59635c;
   --accent: #405f38;
   --accent-hover: #34502e;
-  --on-accent: #fff;
+  --on-accent: #ffffff;
   --accent-soft: #dce8d7;
+  --danger: #b91c1c;
+  --danger-soft: rgb(185 28 28 / 10%);
+  --warn: #b45309;
+  --warn-soft: rgb(180 83 9 / 10%);
+  --shadow-card: 0 1px 4px rgb(15 23 20 / 6%), 0 2px 12px rgb(15 23 20 / 5%);
+  --shadow-popover: 0 12px 32px rgb(15 23 20 / 14%);
 }
 
-.fw-app :is(button, select, summary, input, textarea) {
+/* Tabular numerals for clocks, evaluations, ratings, stats, and move counts */
+.fw-tabular,
+.fw-app .fw-player-clock,
+.fw-app .fw-eval-bar,
+.fw-app .fw-move-ticker,
+.fw-app .fw-move-cell,
+.fw-app .fw-stat-value,
+.fw-app .fw-rating-badge,
+.fw-app .fw-counter,
+.fw-app .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared card & interactive elevation */
+.fw-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.fw-card-interactive {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    transform var(--motion-fast) ease;
+}
+
+.fw-card-interactive:hover {
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+}
+
+/* Base control ergonomics & accessible focus rings */
+.fw-app :is(button, a, select, summary, input, textarea) {
   transition-duration: var(--motion-fast);
 }
-.fw-app :is(button, select, summary):not([data-square]):not(.fw-move-cell):not(.fw-timeline-bar) {
-  min-height: 44px;
+
+.fw-app :is(button, a, select, summary, input, textarea):focus-visible:not([data-square]) {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
-.fw-app button:has(> svg:only-child):not([data-square]) { min-width: 44px; }
+
+.fw-app :is(button, select, summary):not([data-square]):not(.fw-move-cell):not(.fw-timeline-bar):not([role="switch"]):not(.fw-compact-btn) {
+  min-height: 40px;
+}
+
+.fw-app button:has(> svg:only-child):not([data-square]):not(.fw-compact-btn) {
+  min-width: 40px;
+}
+
 .fw-app :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
-  min-height: 44px;
+  min-height: 42px;
   border-radius: var(--radius-control);
 }
+
 .fw-app :is(.fw-account-panel, .fw-board-tools-panel) {
+  background: var(--surface);
+  border-color: var(--line);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-popover);
 }
-.fw-app h1, .fw-app h2, .fw-app h3 { font-family: var(--font-ui); }
+
+.fw-app h1,
+.fw-app h2,
+.fw-app h3 {
+  font-family: var(--font-ui);
+}
+
 .fw-app :is(.fw-home, .fw-play-setup, .fw-online-page) {
   overflow-wrap: break-word;
 }
@@ -64,176 +181,338 @@
   padding: clamp(16px, 3vw, 32px);
   gap: var(--space-5);
 }
+
 .fw-app .fw-setup-title {
   color: var(--text);
   font-size: clamp(28px, 3vw, 40px);
   font-weight: 650;
-  letter-spacing: -.045em;
+  letter-spacing: -0.045em;
   line-height: 1.15;
 }
-.fw-app .fw-play-setup > div:first-child { gap: 16px; }
-.fw-app .fw-play-setup > div:first-child p { color: var(--muted); font-size: 16px; }
+
+.fw-app .fw-play-setup > div:first-child {
+  gap: 16px;
+}
+
+.fw-app .fw-play-setup > div:first-child p {
+  color: var(--muted);
+  font-size: 16px;
+}
+
 .fw-app .fw-setup-switch {
   background: var(--surface-inset) !important;
   border-color: var(--line) !important;
   border-radius: var(--radius-panel);
   padding: 4px;
 }
+
 .fw-app .fw-setup-panel {
   background: var(--surface) !important;
   border: 1px solid var(--line) !important;
   border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
   padding: clamp(16px, 2vw, 24px);
   min-width: 0;
 }
-.fw-app .fw-setup-panel-heading { flex-wrap: wrap; gap: 6px 12px; }
-.fw-app .fw-setup-panel h2 { font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
-.fw-app .fw-setup-bots { gap: 12px; }
+
+.fw-app .fw-setup-panel-heading {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.fw-app .fw-setup-panel h2 {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.fw-app .fw-setup-bots {
+  gap: 12px;
+}
+
 .fw-app .fw-setup-bot {
   min-width: 0;
   padding: 16px 8px;
   gap: 6px;
   border-radius: var(--radius-panel);
 }
-.fw-app .fw-setup-bot > :first-child { width: 48px; height: 48px; }
-.fw-app .fw-setup-bot > div { overflow-wrap: anywhere; }
-.fw-app .fw-setup-launch { min-height: 48px; border-radius: var(--radius-control); }
-.fw-app .fw-play-setup [class~="bg-[#112019]"],
-.fw-app .fw-play-setup [class~="bg-[#213529]"] {
+
+.fw-app .fw-setup-bot > .fw-bot-avatar-wrap {
+  width: 48px;
+  height: 48px;
+}
+
+.fw-app .fw-setup-bot > div {
+  overflow-wrap: anywhere;
+}
+
+.fw-app .fw-setup-launch {
+  min-height: 48px;
+  border-radius: var(--radius-control);
+}
+
+.fw-app .fw-play-setup :is([class~="bg-[#112019]"], [class~="bg-[#213529]"]) {
   background: var(--surface-inset) !important;
 }
+
 .fw-app .fw-play-setup [class~="bg-[#254031]"] {
   background: var(--accent-soft) !important;
   border-color: var(--accent) !important;
 }
+
 .fw-app .fw-play-setup :is([class~="bg-[#a8d58d]"], [class~="bg-[#a8d58d]/90"]) {
   background: var(--accent) !important;
   color: var(--on-accent) !important;
   border-color: var(--accent) !important;
 }
+
 .fw-app .fw-play-setup :is([class~="bg-[#a8d58d]"], .fw-setup-launch):hover:not(:disabled) {
   background: var(--accent-hover) !important;
 }
+
 .fw-app .fw-play-setup :is([class~="text-[#f4f1df]"], [class~="text-[#172519]"]) {
   color: var(--text) !important;
 }
+
 .fw-app .fw-play-setup :is([class~="text-[#9bae9e]"], [class~="text-[#c0d0c3]"], [class~="text-[#7c9181]"]) {
   color: var(--muted) !important;
 }
+
 .fw-app .fw-play-setup :is([class~="text-[#a8d58d]"], [class~="text-[#9bc9a8]"]) {
   color: var(--accent) !important;
 }
-.fw-app .fw-play-setup :is([class~="border-[#30493c]"], [class~="border-[#2e4036]"],
-  [class~="border-[#3a5141]"], [class~="border-[#405746]"], [class~="border-[#54705a]"]) {
+
+.fw-app .fw-play-setup :is(
+  [class~="border-[#30493c]"],
+  [class~="border-[#2e4036]"],
+  [class~="border-[#3a5141]"],
+  [class~="border-[#405746]"],
+  [class~="border-[#54705a]"]
+) {
   border-color: var(--line) !important;
 }
+
 .fw-app .fw-play-setup button[aria-pressed="true"]:not(.fw-setup-bot) {
   border-color: var(--accent) !important;
 }
+
 .fw-app .fw-play-setup .fw-setup-switch button[aria-pressed="true"],
 .fw-app .fw-play-setup .fw-setup-launch,
 .fw-app .fw-play-setup button[class~="bg-[#a8d58d]"] {
   color: var(--on-accent) !important;
 }
+
 .fw-app .fw-play-setup input {
   min-width: 0;
   background: var(--surface-inset) !important;
 }
+
 .fw-app .fw-time-choice-group {
   display: grid;
   grid-template-columns: 80px minmax(0, 1fr);
   gap: 8px 12px;
 }
-.fw-app .fw-time-choice-label { width: auto; overflow-wrap: normal; }
-.fw-app .fw-time-choice-options { gap: 6px; }
-.fw-app .fw-time-choice-options button { min-width: 44px; }
 
-/* The board and player strips share one measured column. */
+.fw-app .fw-time-choice-label {
+  width: auto;
+  overflow-wrap: normal;
+}
+
+.fw-app .fw-time-choice-options {
+  gap: 6px;
+}
+
+.fw-app .fw-time-choice-options button {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Board stage — rock-solid dimensions
+   Reserve the eval-bar gutter consistently so toggling EvalBar or updating
+   the ticker/buttons NEVER causes layout shift or board shrinking.
+   ========================================================================== */
 .fw-app #workspace-content:has(.fw-board-stage) {
   height: auto;
   min-height: 100dvh;
   overflow: visible;
 }
+
 .fw-app .fw-board-stage {
   justify-content: flex-start;
   padding: 12px 0;
 }
+
 .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
   width: min(100%, 740px, max(352px, calc(100dvh - 268px)));
   max-width: 740px;
   gap: 8px;
+  box-sizing: border-box;
+  /* Always reserve space for the eval bar so toggling it never resizes the board */
+  padding-right: 24px;
 }
-.fw-app .fw-board-stack:has(.fw-eval-bar) { padding-right: 24px; }
+
 .fw-app .fw-move-ticker {
+  min-height: 40px;
   border-radius: var(--radius-control);
   border-color: var(--line) !important;
   background: var(--surface-inset) !important;
+  overflow: hidden;
+  white-space: nowrap;
 }
+
 .fw-app .fw-player-strip {
-  min-height: 48px;
+  min-height: 50px;
   padding: 8px 12px;
   border-radius: var(--radius-control);
   box-shadow: none;
+  font-variant-numeric: tabular-nums;
 }
-.fw-app .fw-player-strip .fw-captured-pieces { min-height: 18px; }
-.fw-app .fw-player-strip .fw-captured-piece { width: 18px; height: 18px; flex-basis: 18px; }
-.fw-app .fw-board-stage .aspect-square { width: 100%; }
-.fw-app .fw-eval-bar { border-color: var(--line) !important; box-shadow: none; }
-.fw-app .fw-eval-bar > div { transition-duration: var(--motion-normal); }
-.fw-app .fw-eval-bar > .absolute { background: var(--accent) !important; }
+
+.fw-app .fw-player-strip .fw-captured-pieces {
+  min-height: 18px;
+}
+
+.fw-app .fw-player-strip .fw-captured-piece {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
+}
+
+.fw-app .fw-board-stage .aspect-square {
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.fw-app .fw-eval-bar {
+  border-color: var(--line) !important;
+  box-shadow: none;
+}
+
+.fw-app .fw-eval-bar > div {
+  transition-duration: var(--motion-normal);
+}
+
+.fw-app .fw-eval-bar > .absolute {
+  background: var(--accent) !important;
+}
+
 .fw-app .fw-board-stage [data-square]:focus-visible {
   outline: 3px solid #111 !important;
   box-shadow: inset 0 0 0 5px #fff;
 }
+
 @media (min-width: 1024px) {
   .fw-app .fw-board-stage {
-    grid-template-columns: minmax(0, 1.2fr) minmax(300px, .8fr);
+    grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.8fr);
     gap: 24px;
     padding: 16px 24px;
     align-content: start;
   }
-  .fw-app .fw-board-stage > div:first-child { grid-column: 1 / 2; }
-  .fw-app .fw-board-stage > div:nth-child(2) { grid-column: 2 / 3; }
-  .fw-app .fw-board-stage:has(> div:only-child) { grid-template-columns: 1fr; }
-  .fw-app .fw-board-stage:has(> div:only-child) > div:first-child { grid-column: 1 / -1; }
+  .fw-app .fw-board-stage > div:first-child {
+    grid-column: 1 / 2;
+  }
+  .fw-app .fw-board-stage > div:nth-child(2) {
+    grid-column: 2 / 3;
+  }
+  .fw-app .fw-board-stage:has(> div:only-child) {
+    grid-template-columns: 1fr;
+  }
+  .fw-app .fw-board-stage:has(> div:only-child) > div:first-child {
+    grid-column: 1 / -1;
+  }
 }
+
 @media (max-width: 1023px) {
-  .fw-app .fw-board-stage { padding: 8px 4px; }
-  .fw-app .fw-board-stage > div:first-child > .fw-board-stack { width: min(100%, 740px); }
-  .fw-app .fw-board-stack { margin-inline: auto; }
+  .fw-app .fw-board-stage {
+    padding: 8px 4px;
+  }
+  .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
+    width: min(100%, 740px);
+    margin-inline: auto;
+  }
 }
+
 @media (max-width: 480px) {
-  .fw-app .fw-play-setup { padding: 16px; gap: 16px; }
-  .fw-app .fw-setup-switch button { font-size: 14px; padding-inline: 6px; }
-  .fw-app .fw-setup-switch button svg { display: block; width: 16px; height: 16px; }
-  .fw-app .fw-setup-bots { gap: 6px; }
-  .fw-app .fw-setup-bot { padding: 12px 4px; }
-  .fw-app .fw-setup-bot > :first-child { width: 38px; height: 38px; }
-  .fw-app .fw-setup-bot > div { font-size: 12px; }
-  .fw-app .fw-setup-bot > div:last-child { font-size: 11px; }
-  .fw-app .fw-setup-panel { padding: 12px; }
-  .fw-app .fw-time-choice-group { grid-template-columns: 1fr; gap: 4px; }
+  .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
+    padding-right: 0;
+  }
+  .fw-app .fw-play-setup {
+    padding: 16px;
+    gap: 16px;
+  }
+  .fw-app .fw-setup-switch button {
+    font-size: 14px;
+    padding-inline: 6px;
+  }
+  .fw-app .fw-setup-switch button svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .fw-app .fw-setup-bots {
+    gap: 6px;
+  }
+  .fw-app .fw-setup-bot {
+    padding: 12px 4px;
+  }
+  .fw-app .fw-setup-bot > .fw-bot-avatar-wrap {
+    width: 40px;
+    height: 40px;
+  }
+  .fw-app .fw-setup-bot > div {
+    font-size: 12px;
+  }
+  .fw-app .fw-setup-bot > div:last-child {
+    font-size: 11px;
+  }
+  .fw-app .fw-setup-panel {
+    padding: 12px;
+  }
+  .fw-app .fw-time-choice-group {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
 }
+
 @media (min-width: 600px) and (max-width: 1023px) and (orientation: portrait) {
   .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
     width: min(100%, 740px, max(352px, calc(100dvh - 305px)));
   }
 }
+
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
-  .fw-app .fw-board-stage > div:first-child > .fw-board-stack { width: 100%; max-width: none; }
+  .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
+    width: 100%;
+    max-width: none;
+  }
 }
+
 @media (min-width: 600px) and (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
   .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(352px, calc(100dvh - 120px)) minmax(0, 1fr);
     align-items: center;
+    padding-right: 0;
   }
-  .fw-app .fw-board-stack:has(.fw-eval-bar) { padding-right: 0; }
-  .fw-app .fw-board-stack > .fw-move-ticker { grid-column: 1 / -1; grid-row: 1; }
-  .fw-app .fw-board-stack > .fw-player-strip:nth-child(2) { grid-column: 1; grid-row: 2; }
-  .fw-app .fw-board-stack > .fw-player-strip:last-child { grid-column: 3; grid-row: 2; }
-  .fw-app .fw-board-stack > .relative { grid-column: 2; grid-row: 2; min-width: 0; }
-  .fw-app .fw-board-stack:has(.fw-eval-bar) > .relative { margin-right: 24px; }
+  .fw-app .fw-board-stack > .fw-move-ticker {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .fw-app .fw-board-stack > .fw-player-strip:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .fw-app .fw-board-stack > .fw-player-strip:last-child {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .fw-app .fw-board-stack > .relative {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    margin-right: 24px;
+  }
   .fw-app .fw-board-stack > .fw-player-strip {
     flex-wrap: wrap;
     align-content: center;
@@ -241,13 +520,18 @@
   }
 }
 
-/* Tabs and dialogs */
-.fw-app .fw-broadcast-tabs { max-width: 100%; border-radius: var(--radius-panel); }
+/* Tabs & dialogs */
+.fw-app .fw-broadcast-tabs {
+  max-width: 100%;
+  border-radius: var(--radius-panel);
+}
+
 .fw-app .fw-broadcast-tabs button[aria-pressed="true"] {
   background: var(--accent) !important;
   color: var(--on-accent) !important;
   box-shadow: none;
 }
+
 .fw-app .fw-result-dialog {
   background: var(--surface) !important;
   color: var(--text) !important;
@@ -257,33 +541,332 @@
   max-height: calc(100dvh - 24px);
   overflow: auto !important;
 }
-.fw-app .fw-result-dialog h2 { font-family: var(--font-ui) !important; color: var(--text) !important; }
-.fw-app .fw-result-dialog p { color: var(--muted) !important; }
-.fw-app .fw-result-dialog button { min-height: 44px; border-radius: var(--radius-control) !important; }
-.fw-app .fw-result-dialog button[aria-label="Close dialog"] { width: 44px !important; height: 44px !important; }
+
+.fw-app .fw-result-dialog h2 {
+  font-family: var(--font-ui) !important;
+  color: var(--text) !important;
+}
+
+.fw-app .fw-result-dialog p {
+  color: var(--muted) !important;
+}
+
+.fw-app .fw-result-dialog button {
+  min-height: 44px;
+  border-radius: var(--radius-control) !important;
+}
+
+.fw-app .fw-result-dialog button[aria-label="Close dialog"] {
+  width: 44px !important;
+  height: 44px !important;
+}
+
 .fw-app .fw-result-dialog .fw-result-primary {
   background: var(--accent) !important;
   border-color: var(--accent) !important;
   color: var(--on-accent) !important;
 }
-.fw-app .fw-result-dialog .fw-result-primary:hover { background: var(--accent-hover) !important; }
+
+.fw-app .fw-result-dialog .fw-result-primary:hover {
+  background: var(--accent-hover) !important;
+}
+
 .fw-app .fw-result-dialog :is(.fw-result-secondary, .fw-result-review) {
   background: var(--surface-inset) !important;
   border-color: var(--line) !important;
   color: var(--text) !important;
 }
+
 .fw-app .fw-result-dialog :is(.fw-result-secondary, .fw-result-review):hover {
   background: var(--surface-raised) !important;
 }
-.fw-app .fw-result-dialog::backdrop { background: rgb(0 0 0 / 60%); }
-@media (max-width: 480px) {
-  .fw-app .fw-broadcast-tabs button { padding-inline: 6px; font-size: 13px; }
+
+.fw-app .fw-result-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
 }
+
+@media (max-width: 480px) {
+  .fw-app .fw-broadcast-tabs button {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}
+
+/* Overflow navigation menu (mobile icon-only, clean token-aware dropdown) */
+.fw-extra-nav {
+  position: relative;
+}
+
+.fw-extra-nav > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control, 8px);
+  color: var(--muted, #b1b7b4);
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color var(--motion-fast, 140ms) ease, color var(--motion-fast, 140ms) ease, border-color var(--motion-fast, 140ms) ease;
+}
+
+.fw-extra-nav > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fw-extra-nav[open] > summary,
+.fw-extra-nav > summary:hover {
+  background: var(--surface-raised, #2a2e31);
+  border-color: var(--line, #363b3e);
+  color: var(--text, #f0f1ee);
+}
+
+@media (min-width: 1024px) {
+  .fw-extra-nav > summary {
+    width: auto;
+    min-width: 40px;
+    padding-inline: 10px;
+  }
+}
+
+.fw-extra-nav-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 65;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(70dvh, 520px);
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--line, #363b3e);
+  border-radius: var(--radius-panel, 12px);
+  background: var(--surface, #202325);
+  box-shadow: var(--shadow-popover, 0 12px 32px rgb(0 0 0 / 30%));
+}
+
+.fw-extra-nav-panel button {
+  min-height: 40px;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--muted, #b1b7b4);
+  border-radius: var(--radius-control, 8px);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion-fast, 140ms) ease, color var(--motion-fast, 140ms) ease;
+}
+
+.fw-extra-nav-panel button:hover {
+  background: var(--surface-raised, #2a2e31);
+  color: var(--text, #f0f1ee);
+}
+
+.fw-extra-nav-panel button[aria-current="page"] {
+  background: var(--accent-soft, #303c30);
+  color: var(--accent, #a9c99a);
+}
+
+/* ==========================================================================
+   Phone & narrow PWA refinements (360px–640px)
+   Keep all switch / compact-button / bot-avatar-wrap fixes strictly intact.
+   ========================================================================== */
+@media (max-width: 640px) {
+  .fw-app {
+    --radius-panel: 10px;
+  }
+
+  /* Safe min-width on grid/flex containers inside workspace */
+  .fw-app #workspace-content > *,
+  .fw-app #workspace-content .grid > *,
+  .fw-app #workspace-content .flex > * {
+    min-width: 0;
+  }
+
+  /* PlaySetupScreen: compact mode switcher, comfortable bot grid, clean preview board */
+  .fw-app .fw-play-setup {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .fw-app .fw-setup-title {
+    font-size: 24px;
+    letter-spacing: -0.03em;
+  }
+
+  .fw-app .fw-setup-switch {
+    padding: 3px;
+    gap: 4px;
+  }
+
+  .fw-app .fw-setup-switch button {
+    font-size: 13px;
+    padding-inline: 8px;
+    padding-block: 8px;
+  }
+
+  .fw-app .fw-setup-layout {
+    gap: 12px;
+  }
+
+  .fw-app .fw-setup-panel {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .fw-app .fw-setup-bots {
+    gap: 8px;
+  }
+
+  .fw-app .fw-setup-bot {
+    padding: 10px 6px;
+    gap: 4px;
+  }
+
+  .fw-app .fw-setup-bot > .fw-bot-avatar-wrap {
+    width: 42px;
+    height: 42px;
+  }
+
+  .fw-app .fw-play-setup .aspect-square {
+    max-width: min(100%, 340px);
+    margin-inline: auto;
+  }
+
+  /* BroadcastsScreen: tight mini-board grid, readable clocks/titles, scrollable bottom strip */
+  .fw-app .fw-no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    scroll-snap-type: x proximity;
+    padding-inline: 2px;
+  }
+
+  .fw-app .fw-no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fw-app .fw-no-scrollbar > * {
+    scroll-snap-align: start;
+    flex-shrink: 0;
+  }
+
+  .fw-app .fw-broadcast-tabs {
+    display: flex;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 4px;
+    scrollbar-width: none;
+  }
+
+  .fw-app .fw-broadcast-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fw-app .fw-broadcast-tabs button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+
+  /* OpeningExplorerScreen: W/D/L bars never clip or overflow on 360px */
+  .fw-app [role="img"][aria-label*="White wins"] {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .fw-app [role="img"][aria-label*="White wins"] > div {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: clip;
+    font-size: 9px;
+    line-height: 1;
+  }
+
+  .fw-app .min-w-\[240px\] {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* GameReportScreen / GameReviewPanel: stacked accuracy cards, readable tables */
+  .fw-app table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .fw-app table :is(th, td) {
+    white-space: nowrap;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+
+  /* SettingsScreen: scrollable tab pills, clean full-width selects & sound testers */
+  .fw-app .fw-settings-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .fw-app .fw-settings-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fw-app .fw-settings-tabs > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding-inline: 12px;
+    font-size: 13px;
+  }
+
+  .fw-app select {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  /* TrainingScreen: tight board + feedback panel spacing */
+  .fw-app [role="tablist"] {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .fw-app [role="tablist"]::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fw-app .fw-player-strip {
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+
+  .fw-app .fw-move-ticker {
+    min-height: 36px;
+  }
+}
+
+/* Reduced motion safety */
 @media (prefers-reduced-motion: reduce) {
-  .fw-app *, .fw-app *::before, .fw-app *::after {
-    animation-duration: .01ms !important;
+  .fw-app *,
+  .fw-app *::before,
+  .fw-app *::after {
+    animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }

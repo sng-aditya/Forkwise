@@ -6,7 +6,7 @@ import {
   DEFAULT_ENGINE_CONFIG,
 } from '../types/chess';
 import { PIECE_THEMES, ChessPiece } from '../utils/chessPieces';
-import { SOUND_PACKS, soundEngine } from '../utils/sound';
+import { SOUND_PACKS, previewSoundEvent, soundEngine, type SoundPreviewEvent } from '../utils/sound';
 import { BOARD_THEMES } from './ChessBoard';
 
 interface SettingsScreenProps {
@@ -213,6 +213,35 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             />
             <span className="text-slate-200 font-medium">Enable Sound Effects</span>
           </label>
+
+          <div className="sm:col-span-2 flex flex-col gap-1.5 min-w-0 pt-1">
+            <span className="text-slate-400">Sound Preview</span>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['move', 'Move'],
+                  ['capture', 'Capture'],
+                  ['castle', 'Castle'],
+                  ['check', 'Check'],
+                  ['end', 'End'],
+                  ['low-time', 'Low Time'],
+                ] as Array<[SoundPreviewEvent, string]>
+              ).map(([event, label]) => (
+                <button
+                  key={event}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.enabled = preferences.soundEnabled;
+                    soundEngine.pack = preferences.soundPack || 'classic';
+                    previewSoundEvent(event);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-[11px] font-semibold text-slate-200 hover:text-white cursor-pointer transition shrink-0"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>}
 
@@ -296,77 +325,106 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       </div>}
 
       {/* Configurable Classification Rules */}
-      {section === 'rules' && <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-white">Classification Rules Engine</h3>
-            <p className="text-[11px] text-slate-400">
-              Expected Points Lost thresholds (0.00 to 1.00). Configurable, never hardcoded.
-            </p>
+      {section === 'rules' && (() => {
+        const defaultInacc = DEFAULT_CLASSIFICATION_RULES.inaccuracyMaxLoss;
+        const defaultMistake = DEFAULT_CLASSIFICATION_RULES.mistakeMaxLoss;
+        const isLichessDefault =
+          Math.abs(classificationRules.inaccuracyMaxLoss - defaultInacc) < 1e-6 &&
+          Math.abs(classificationRules.mistakeMaxLoss - defaultMistake) < 1e-6;
+        const blunderThreshold = Number(
+          (classificationRules.mistakeMaxLoss + 0.1).toFixed(2)
+        );
+
+        return (
+          <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-white">Classification Rules Engine</h3>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border ${
+                      isLichessDefault
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                    }`}
+                  >
+                    {isLichessDefault ? 'Lichess Defaults' : 'Custom Mode'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Winning Chances loss (ΔWC) thresholds on the 0.00 to 1.00 scale. Persists automatically and applies to full-game analysis.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => updateRules(DEFAULT_CLASSIFICATION_RULES)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset to Lichess Defaults
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <label className="flex flex-col gap-1 bg-slate-950/50 border border-white/10 rounded-xl p-3">
+                <span className="text-slate-300 font-semibold">Inaccuracy (?!) Min ΔWC</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.02"
+                  max="0.40"
+                  value={classificationRules.inaccuracyMaxLoss}
+                  onChange={(e) => {
+                    const nextInacc = Number(e.target.value);
+                    if (!Number.isFinite(nextInacc)) return;
+                    const clamped = Math.max(0.02, Math.min(0.4, nextInacc));
+                    const nextMistake =
+                      classificationRules.mistakeMaxLoss <= clamped
+                        ? Number(Math.min(0.6, clamped + 0.05).toFixed(2))
+                        : classificationRules.mistakeMaxLoss;
+                    updateRules({
+                      inaccuracyMaxLoss: clamped,
+                      mistakeMaxLoss: nextMistake,
+                    });
+                  }}
+                  className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
+                />
+                <span className="text-[10px] text-slate-500">Default: {defaultInacc.toFixed(2)} (10%)</span>
+              </label>
+
+              <label className="flex flex-col gap-1 bg-slate-950/50 border border-white/10 rounded-xl p-3">
+                <span className="text-slate-300 font-semibold">Mistake (?) Min ΔWC</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.05"
+                  max="0.60"
+                  value={classificationRules.mistakeMaxLoss}
+                  onChange={(e) => {
+                    const nextMistake = Number(e.target.value);
+                    if (!Number.isFinite(nextMistake)) return;
+                    const minAllowed = Math.max(0.05, classificationRules.inaccuracyMaxLoss + 0.01);
+                    const clamped = Math.max(minAllowed, Math.min(0.6, nextMistake));
+                    updateRules({ mistakeMaxLoss: clamped });
+                  }}
+                  className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
+                />
+                <span className="text-[10px] text-slate-500">Default: {defaultMistake.toFixed(2)} (20%)</span>
+              </label>
+
+              <div className="flex flex-col gap-1 bg-slate-950/50 border border-white/10 rounded-xl p-3">
+                <span className="text-slate-300 font-semibold">Blunder (??) Min ΔWC</span>
+                <div className="bg-slate-900/80 border border-white/10 rounded-lg px-2.5 py-1.5 text-rose-300 font-mono">
+                  {blunderThreshold.toFixed(2)}
+                </div>
+                <span className="text-[10px] text-slate-500">
+                  Derived: Mistake + 0.10 (Lichess default: 0.30)
+                </span>
+              </div>
+            </div>
           </div>
-          <button
-            onClick={() => updateRules(DEFAULT_CLASSIFICATION_RULES)}
-            className="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Defaults
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Excellent Max Loss</span>
-            <input
-              type="number"
-              step="0.005"
-              min="0.005"
-              max="0.1"
-              value={classificationRules.excellentMaxLoss}
-              onChange={(e) => updateRules({ excellentMaxLoss: Number(e.target.value) })}
-              className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Good Max Loss</span>
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              max="0.15"
-              value={classificationRules.goodMaxLoss}
-              onChange={(e) => updateRules({ goodMaxLoss: Number(e.target.value) })}
-              className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Inaccuracy Max Loss</span>
-            <input
-              type="number"
-              step="0.01"
-              min="0.02"
-              max="0.25"
-              value={classificationRules.inaccuracyMaxLoss}
-              onChange={(e) => updateRules({ inaccuracyMaxLoss: Number(e.target.value) })}
-              className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Mistake Max Loss</span>
-            <input
-              type="number"
-              step="0.02"
-              min="0.05"
-              max="0.4"
-              value={classificationRules.mistakeMaxLoss}
-              onChange={(e) => updateRules({ mistakeMaxLoss: Number(e.target.value) })}
-              className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
-            />
-          </label>
-        </div>
-      </div>}
+        );
+      })()}
 
       {/* About & Privacy inside Profile (since footer is hidden on mobile/PWA) */}
       {onNavigate && (
