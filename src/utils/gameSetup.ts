@@ -18,5 +18,5 @@ export const SCREEN_TITLES: Record<AppScreen, string> = {
   analysis: 'Analysis workspace', review: 'Game review', report: 'Game report', library: 'Game library',
   openings: 'Opening explorer', performance: 'My performance', weaknesses: 'My weaknesses',
   training: 'Training', puzzles: 'Puzzles', settings: 'Settings', play: 'Play',
-  'play-setup': 'Play chess', online: 'Friend game', about: 'About Us', privacy: 'Privacy Policy',
+  'play-setup': 'Play chess', online: 'Friend game', broadcasts: 'Live broadcasts', about: 'About Us', privacy: 'Privacy Policy',
 };

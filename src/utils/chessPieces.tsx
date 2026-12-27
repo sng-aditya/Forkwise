@@ -9,6 +9,9 @@ interface PieceProps {
 }
 
 export const PIECE_THEMES: Record<PieceTheme, { name: string; desc: string }> = {
+  cburnett: { name: 'CBurnett', desc: 'Classic open-source SVG set' },
+  merida: { name: 'Merida', desc: 'Tournament favorite SVG set' },
+  alpha: { name: 'Alpha', desc: 'Clean modern SVG set' },
   guardians: { name: 'Guardians vs Wraiths', desc: 'Illustrated fantasy set' },
   neo: { name: 'Neo Modern', desc: 'Crisp tournament silhouettes' },
   classic: { name: 'Classic Wood', desc: 'Traditional Staunton ivory & ebony' },
@@ -19,9 +22,20 @@ export const PIECE_THEMES: Record<PieceTheme, { name: string; desc: string }> = 
 export const ChessPiece: React.FC<PieceProps> = ({
   type,
   color,
-  theme = 'minimal',
+  theme = 'cburnett',
   className = 'w-full h-full',
 }) => {
+  if (theme === 'cburnett' || theme === 'merida' || theme === 'alpha') {
+    return (
+      <img
+        src={`/pieces/${theme}/${color}${type.toUpperCase()}.svg`}
+        alt={`${color === 'w' ? 'White' : 'Black'} ${type}`}
+        draggable={false}
+        className={`${className} object-contain select-none pointer-events-none`}
+        style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.28))' }}
+      />
+    );
+  }
   if (theme === 'guardians') {
     return (
       <img

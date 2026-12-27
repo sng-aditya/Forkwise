@@ -16,6 +16,7 @@ export type AppScreen =
   | 'play'
   | 'play-setup'
   | 'online'
+  | 'broadcasts'
   | 'about'
   | 'privacy';
 
@@ -25,11 +26,29 @@ export type ExplanationLevel = 'beginner' | 'intermediate' | 'advanced';
 
 export type GameMode = 'ai' | 'pvp' | 'analysis';
 
-export type BoardTheme = 'classic' | 'emerald' | 'slate' | 'ocean';
+export type BoardTheme =
+  | 'emerald'
+  | 'classic'
+  | 'slate'
+  | 'ocean'
+  | 'walnut'
+  | 'ice'
+  | 'coral'
+  | 'sage'
+  | 'burgundy'
+  | 'newspaper';
 
-export type PieceTheme = 'neo' | 'classic' | 'crystal' | 'minimal' | 'guardians';
+export type PieceTheme =
+  | 'cburnett'
+  | 'merida'
+  | 'alpha'
+  | 'neo'
+  | 'classic'
+  | 'crystal'
+  | 'minimal'
+  | 'guardians';
 
-export type SoundPack = 'classic' | 'studio' | 'soft';
+export type SoundPack = 'lichess' | 'classic' | 'studio' | 'soft';
 
 export type MoveClassification =
   | 'brilliant'

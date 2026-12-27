@@ -90,8 +90,7 @@ export function PlaySetupScreen({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1
-            className="text-3xl font-bold text-[#f4f1df] tracking-tight"
-            style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+            className="fw-setup-title text-3xl font-bold tracking-tight"
           >
             Play Chess
           </h1>
@@ -103,7 +102,7 @@ export function PlaySetupScreen({
         </div>
 
         {/* Mode Switcher */}
-        <div className="flex w-full sm:w-[320px] bg-[#112019] p-1 rounded-xl border border-[#30493c] gap-1">
+        <div className="fw-setup-switch flex w-full sm:w-[320px] bg-[#112019] p-1 rounded-xl border border-[#30493c] gap-1">
           <button
             aria-pressed={choice === 'bot'}
             onClick={() => {
@@ -136,12 +135,12 @@ export function PlaySetupScreen({
       </div>
 
       {/* Wide 2-Column Desktop Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="fw-setup-layout grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column: Bot Grid OR Friend Invite */}
-        <div className="lg:col-span-7 bg-[#17251e] border border-[#2e4036] rounded-2xl p-5 flex flex-col gap-4">
+        <div className="fw-setup-panel lg:col-span-7 bg-[#17251e] border border-[#2e4036] rounded-2xl p-5 flex flex-col gap-4">
           {choice === 'bot' ? (
             <>
-              <div className="flex items-center justify-between">
+              <div className="fw-setup-panel-heading flex items-center justify-between">
                 <h2 className="text-sm font-bold text-[#f4f1df]">Choose a Bot</h2>
                 <span className="text-xs text-[#9bae9e]">
                   Selected:{' '}
@@ -150,7 +149,7 @@ export function PlaySetupScreen({
                   </strong>
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="fw-setup-bots grid grid-cols-3 gap-3">
                 {CHESS_BOTS.map((b) => {
                   const active = bot.id === b.id;
                   return (
@@ -158,7 +157,7 @@ export function PlaySetupScreen({
                       key={b.id}
                       aria-pressed={active}
                       onClick={() => setBot(b)}
-                      className={`p-3 rounded-xl border flex flex-col items-center text-center gap-1.5 cursor-pointer transition ${
+                      className={`fw-setup-bot p-3 rounded-xl border flex flex-col items-center text-center gap-1.5 cursor-pointer transition ${
                         active
                           ? 'bg-[#254031] border-[#a8d58d] shadow-md'
                           : 'bg-[#112019] border-[#2e4036] hover:border-[#54705a]'
@@ -219,7 +218,7 @@ export function PlaySetupScreen({
         </div>
 
         {/* Right Column: Launch Panel (Time Control ONLY for Friend links) */}
-        <div className="lg:col-span-5 bg-[#17251e] border border-[#2e4036] rounded-2xl p-5 flex flex-col gap-4">
+        <div className="fw-setup-panel lg:col-span-5 bg-[#17251e] border border-[#2e4036] rounded-2xl p-5 flex flex-col gap-4">
           {choice !== 'bot' && (
             <>
               <div className="flex items-center justify-between">
@@ -231,11 +230,11 @@ export function PlaySetupScreen({
 
               <div className="flex flex-col gap-2">
                 {groups.map((group) => (
-                  <div key={group.category} className="flex items-center gap-2 flex-wrap">
-                    <span className="w-16 text-[10px] font-bold uppercase tracking-wider text-[#7c9181]">
+                  <div key={group.category} className="fw-time-choice-group flex items-center gap-2 flex-wrap">
+                    <span className="fw-time-choice-label w-16 text-[10px] font-bold uppercase tracking-wider text-[#7c9181]">
                       {group.category}
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="fw-time-choice-options flex flex-wrap gap-1.5">
                       {group.items.map((item) => {
                         const active = !custom && time.id === item.id;
                         return (
@@ -350,7 +349,7 @@ export function PlaySetupScreen({
                 ? onStartBot(bot, color, UNLIMITED_TIME)
                 : void create()
             }
-            className="w-full py-3 mt-1 rounded-xl bg-[#a8d58d] hover:bg-[#bee7a3] text-[#172519] text-sm font-bold cursor-pointer transition shadow-md disabled:opacity-50"
+            className="fw-setup-launch w-full py-3 mt-1 rounded-xl bg-[#a8d58d] hover:bg-[#bee7a3] text-[#172519] text-sm font-bold cursor-pointer transition shadow-md disabled:opacity-50"
           >
             {choice === 'bot'
               ? `Play vs ${bot.name} (${bot.elo})`

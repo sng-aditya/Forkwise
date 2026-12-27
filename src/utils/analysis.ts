@@ -102,6 +102,19 @@ function isSoundSacrificeOffer(fenAfter: string, toSquare: string, moverColor: '
   }
 }
 
+/**
+ * Pure open-source Lichess Winning Chances classification model:
+ *   WC(cp) = 2 / (1 + exp(-0.00368208 * cp)) - 1   (in [-1, +1])
+ *   Mate scores clamped to +1.0 / -1.0.
+ *   ΔWC = max(0, WC_before - WC_after) from the moving player's perspective.
+ *
+ *   ΔWC >= 0.30  -> blunder    (??)
+ *   ΔWC >= 0.20  -> mistake    (?)
+ *   ΔWC >= 0.10  -> inaccuracy (?!)
+ *   ΔWC <  0.10  -> clean play (best, no board tag)
+ *
+ * No subjective Brilliant, Great, or Miss labels.
+ */
 export function classifyWithRules(
   params: {
     isBook: boolean;
@@ -119,125 +132,55 @@ export function classifyWithRules(
     mateBeforeMover: number | null;
     mateAfterMover: number | null;
   },
-  rules: ClassificationRulesConfig
+  _rules: ClassificationRulesConfig
 ): {
   primary: MoveClassification;
   secondary: MoveClassification | null;
   reason: string;
 } {
   const {
-    isBook,
-    playedUci,
-    bestMoveUci,
     bestMoveSan,
     san,
     epBeforeMover,
     epAfterMover,
     cpLoss,
-    evalBeforeMover,
-    evalAfterMover,
-    secondBestDiffCp,
-    materialSacrificed,
     mateBeforeMover,
     mateAfterMover,
   } = params;
 
-  const epLoss = Math.max(0, epBeforeMover - epAfterMover);
-  const isTopMove = playedUci === bestMoveUci || epLoss <= rules.bestMaxLoss;
+  // Convert Expected Points [0, 1] to Lichess Winning Chances [-1, +1], clamping mates to edges
+  const wcBefore =
+    mateBeforeMover !== null ? (mateBeforeMover > 0 ? 1 : -1) : 2 * epBeforeMover - 1;
+  const wcAfter =
+    mateAfterMover !== null ? (mateAfterMover > 0 ? 1 : -1) : 2 * epAfterMover - 1;
+  const deltaWc = Math.max(0, wcBefore - wcAfter);
 
-  // Generic classification from configurable thresholds
-  let generic: MoveClassification = 'blunder';
-  if (isTopMove) generic = 'best';
-  else if (epLoss <= rules.excellentMaxLoss) generic = 'excellent';
-  else if (epLoss <= rules.goodMaxLoss) generic = 'good';
-  else if (epLoss <= rules.inaccuracyMaxLoss) generic = 'inaccuracy';
-  else if (epLoss <= rules.mistakeMaxLoss) generic = 'mistake';
-
-  // Precedence 1: Book move
-  if (isBook && epLoss <= rules.goodMaxLoss) {
+  if (deltaWc >= 0.3) {
     return {
-      primary: 'book',
-      secondary: isTopMove ? 'best' : null,
-      reason: `${san} follows established opening theory.`,
-    };
-  }
-
-  // Precedence 2: Brilliant (sound sacrifice that is top/near-top, not already crushing, and not losing)
-  if (
-    materialSacrificed &&
-    epLoss <= Math.min(rules.excellentMaxLoss, 0.025) &&
-    evalAfterMover >= Math.max(rules.brilliantMinEvalCp, -20) &&
-    epAfterMover >= 0.48 &&
-    evalBeforeMover < 450 &&
-    evalBeforeMover > -300
-  ) {
-    return {
-      primary: 'brilliant',
-      secondary: isTopMove ? 'best' : 'excellent',
-      reason: `Brilliant! ${san} offers material for a concrete tactical or positional advantage.`,
-    };
-  }
-
-  // Precedence 3: Great (the only viable move in a sharp, critical position)
-  if (
-    isTopMove &&
-    secondBestDiffCp !== null &&
-    secondBestDiffCp >= Math.max(rules.greatMinDiffCp, 190) &&
-    evalAfterMover >= -40 &&
-    evalBeforeMover < 550 &&
-    evalBeforeMover > -350
-  ) {
-    return {
-      primary: 'great',
-      secondary: 'best',
-      reason: `Great move! ${san} is the only move that keeps your position on track.`,
-    };
-  }
-
-  // Precedence 4: Miss (opponent allowed a forced mate or big winning tactic that went unpunished)
-  const missedMate =
-    mateBeforeMover !== null &&
-    mateBeforeMover > 0 &&
-    (mateAfterMover === null || mateAfterMover <= 0);
-  if (
-    (missedMate ||
-      (epBeforeMover >= 0.65 && evalAfterMover >= -20 && cpLoss >= Math.max(rules.missMinGainCp, 180))) &&
-    epLoss >= 0.10 &&
-    epLoss <= 0.32
-  ) {
-    return {
-      primary: 'miss',
+      primary: 'blunder',
       secondary: null,
-      reason: `Miss! ${bestMoveSan} won decisive material or a forcing attack.`,
+      reason: `Blunder (??) — winning chances dropped by ${(deltaWc * 100).toFixed(0)}%. ${bestMoveSan} was best.`,
     };
   }
-
-  // Blunder check: avoid labelling minor drift in already-crushing or already-lost games as blunders
-  if (generic === 'blunder' && (evalAfterMover >= 450 || evalBeforeMover <= -550) && mateAfterMover === null) {
+  if (deltaWc >= 0.2) {
     return {
       primary: 'mistake',
       secondary: null,
-      reason: `${san} loses precision, though the outcome was already largely decided. ${bestMoveSan} was cleaner.`,
+      reason: `Mistake (?) — winning chances dropped by ${(deltaWc * 100).toFixed(0)}% (-${(cpLoss / 100).toFixed(1)}). ${bestMoveSan} was better.`,
+    };
+  }
+  if (deltaWc >= 0.1) {
+    return {
+      primary: 'inaccuracy',
+      secondary: null,
+      reason: `Inaccuracy (?!) — winning chances dropped by ${(deltaWc * 100).toFixed(0)}%. ${bestMoveSan} was stronger.`,
     };
   }
 
-  const reasons: Record<MoveClassification, string> = {
-    brilliant: `Brilliant! ${san} is a strong sacrifice.`,
-    great: `Great move! ${san} is the only strong continuation.`,
-    best: `${san} is the engine's top choice.`,
-    excellent: `${san} is nearly as accurate as ${bestMoveSan}.`,
-    good: `${san} is solid, though ${bestMoveSan} was slightly better.`,
-    book: `${san} is a standard book move.`,
-    inaccuracy: `${san} is an inaccuracy. ${bestMoveSan} was stronger.`,
-    mistake: `${san} is a mistake (-${(cpLoss / 100).toFixed(1)}). ${bestMoveSan} was much better.`,
-    miss: `Miss! ${bestMoveSan} was a winning continuation.`,
-    blunder: `Blunder! ${san} loses major ground. ${bestMoveSan} was best.`,
-  };
-
   return {
-    primary: generic,
+    primary: 'best',
     secondary: null,
-    reason: reasons[generic],
+    reason: `${san} keeps winning chances steady (ΔWC ${(deltaWc * 100).toFixed(0)}%).`,
   };
 }
 

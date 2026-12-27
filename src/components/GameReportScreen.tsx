@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, BookOpen, Download, LineChart, RotateCcw, Sparkles } from 'lucide-react';
+import { BookOpen, Download, LineChart, RotateCcw, Sparkles } from 'lucide-react';
 import type { GameAnalysisSummary, MoveClassification, MoveRecord } from '../types/chess';
 import { exportAnnotatedPgn } from '../utils/pgnTools';
 import { CLASS_META } from './GameReviewPanel';
@@ -20,15 +20,8 @@ interface GameReportScreenProps {
 }
 
 const ALL_CLASSES: MoveClassification[] = [
-  'brilliant',
-  'great',
-  'best',
-  'excellent',
-  'good',
-  'book',
   'inaccuracy',
   'mistake',
-  'miss',
   'blunder',
 ];
 
@@ -57,7 +50,7 @@ export const GameReportScreen: React.FC<GameReportScreenProps> = ({
   }
 
   const criticalMoves = summary.moves.filter((m) =>
-    ['brilliant', 'great', 'miss', 'blunder', 'mistake'].includes(m.moveClassification)
+    ['blunder', 'mistake', 'inaccuracy'].includes(m.moveClassification)
   );
 
   const handleDownloadAnnotated = () => {
@@ -155,7 +148,7 @@ export const GameReportScreen: React.FC<GameReportScreenProps> = ({
         </div>
       </div>
 
-      {/* Accuracy & Elo Cards */}
+      {/* Objective Accuracy & ACPL Cards (Lichess open-source model) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex items-center justify-between">
           <div>
@@ -163,15 +156,11 @@ export const GameReportScreen: React.FC<GameReportScreenProps> = ({
             <div className="text-3xl font-extrabold text-emerald-400 mt-1">
               {summary.whiteAccuracy.toFixed(1)}%
             </div>
-            <div className="text-xs text-slate-400 mt-1">ACPL: {summary.whiteAcpl} cp</div>
           </div>
           <div className="text-right">
-            <div className="text-xs text-amber-300 font-semibold flex items-center gap-1 justify-end">
-              <Award className="w-4 h-4" />
-              Est. Performance
-            </div>
-            <div className="text-2xl font-bold text-white mt-1">
-              {summary.whiteEstimatedElo} Elo
+            <div className="text-xs text-slate-400">Avg. CP Loss</div>
+            <div className="text-xl font-mono font-bold text-white mt-1">
+              {summary.whiteAcpl} cp
             </div>
           </div>
         </div>
@@ -182,15 +171,11 @@ export const GameReportScreen: React.FC<GameReportScreenProps> = ({
             <div className="text-3xl font-extrabold text-sky-400 mt-1">
               {summary.blackAccuracy.toFixed(1)}%
             </div>
-            <div className="text-xs text-slate-400 mt-1">ACPL: {summary.blackAcpl} cp</div>
           </div>
           <div className="text-right">
-            <div className="text-xs text-amber-300 font-semibold flex items-center gap-1 justify-end">
-              <Award className="w-4 h-4" />
-              Est. Performance
-            </div>
-            <div className="text-2xl font-bold text-white mt-1">
-              {summary.blackEstimatedElo} Elo
+            <div className="text-xs text-slate-400">Avg. CP Loss</div>
+            <div className="text-xl font-mono font-bold text-white mt-1">
+              {summary.blackAcpl} cp
             </div>
           </div>
         </div>
@@ -237,7 +222,7 @@ export const GameReportScreen: React.FC<GameReportScreenProps> = ({
         </h3>
         {criticalMoves.length === 0 ? (
           <p className="text-xs text-slate-400">
-            No major blunders, misses, or sacrifices detected — a very clean game!
+            No inaccuracies, mistakes, or blunders detected — a very clean game!
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

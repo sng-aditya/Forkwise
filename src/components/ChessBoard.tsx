@@ -7,6 +7,13 @@ export const BOARD_THEMES: Record<
   BoardTheme,
   { name: string; light: string; dark: string; highlight: string; selected: string }
 > = {
+  emerald: {
+    name: 'Tournament Green',
+    light: '#eeeed2',
+    dark: '#769656',
+    highlight: 'rgba(246, 246, 105, 0.55)',
+    selected: 'rgba(186, 202, 68, 0.75)',
+  },
   classic: {
     name: 'Classic Wood',
     light: '#f0d9b5',
@@ -14,12 +21,12 @@ export const BOARD_THEMES: Record<
     highlight: 'rgba(255, 224, 92, 0.48)',
     selected: 'rgba(130, 151, 105, 0.72)',
   },
-  emerald: {
-    name: 'Tournament Green',
-    light: '#eeeed2',
-    dark: '#769656',
-    highlight: 'rgba(246, 246, 105, 0.55)',
-    selected: 'rgba(186, 202, 68, 0.75)',
+  walnut: {
+    name: 'Walnut Heritage',
+    light: '#e8d5b5',
+    dark: '#7c5337',
+    highlight: 'rgba(245, 208, 97, 0.46)',
+    selected: 'rgba(155, 114, 72, 0.68)',
   },
   slate: {
     name: 'Midnight Slate',
@@ -35,7 +42,52 @@ export const BOARD_THEMES: Record<
     highlight: 'rgba(250, 204, 21, 0.42)',
     selected: 'rgba(59, 130, 246, 0.52)',
   },
+  ice: {
+    name: 'Icy Glass',
+    light: '#e7f0f5',
+    dark: '#8ca2b5',
+    highlight: 'rgba(125, 211, 252, 0.48)',
+    selected: 'rgba(56, 189, 248, 0.6)',
+  },
+  sage: {
+    name: 'Sage Mist',
+    light: '#e9efe6',
+    dark: '#7a9378',
+    highlight: 'rgba(217, 249, 157, 0.5)',
+    selected: 'rgba(132, 204, 22, 0.52)',
+  },
+  coral: {
+    name: 'Warm Coral',
+    light: '#f5e6dc',
+    dark: '#b96f5b',
+    highlight: 'rgba(253, 224, 71, 0.45)',
+    selected: 'rgba(249, 115, 22, 0.5)',
+  },
+  burgundy: {
+    name: 'Royal Burgundy',
+    light: '#efe1dc',
+    dark: '#85464f',
+    highlight: 'rgba(251, 191, 36, 0.46)',
+    selected: 'rgba(217, 70, 95, 0.52)',
+  },
+  newspaper: {
+    name: 'Newspaper Minimal',
+    light: '#f4f4f1',
+    dark: '#a3a39e',
+    highlight: 'rgba(250, 204, 21, 0.44)',
+    selected: 'rgba(100, 116, 139, 0.52)',
+  },
 };
+
+// Choose the neutral ink with the higher contrast on each square.
+function coordinateInk(hex: string): string {
+  const channels = hex.slice(1).match(/.{2}/g) || [];
+  const [r, g, b] = channels.map((channel) => {
+    const value = parseInt(channel, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
+}
 
 export const CLASSIFICATION_BADGE: Record<
   MoveClassification,
@@ -47,10 +99,10 @@ export const CLASSIFICATION_BADGE: Record<
   excellent: { label: '✓', bg: '#96bc4b', ring: 'rgba(150,188,75,0.35)', title: 'Excellent' },
   good: { label: '✓', bg: '#739f49', ring: 'rgba(115,159,73,0.3)', title: 'Good' },
   book: { label: 'B', bg: '#a88865', ring: 'rgba(168,136,101,0.35)', title: 'Book' },
-  inaccuracy: { label: '?!', bg: '#f0c12c', ring: 'rgba(240,193,44,0.4)', title: 'Inaccuracy' },
-  mistake: { label: '?', bg: '#e58f2a', ring: 'rgba(229,143,42,0.45)', title: 'Mistake' },
+  inaccuracy: { label: '?!', bg: '#56b4e9', ring: 'rgba(86,180,233,0.45)', title: 'Inaccuracy' },
+  mistake: { label: '?', bg: '#e6912c', ring: 'rgba(230,145,44,0.45)', title: 'Mistake' },
   miss: { label: '✕', bg: '#ff6b5c', ring: 'rgba(255,107,92,0.45)', title: 'Miss' },
-  blunder: { label: '??', bg: '#ca3431', ring: 'rgba(202,52,49,0.5)', title: 'Blunder' },
+  blunder: { label: '??', bg: '#db3832', ring: 'rgba(219,56,50,0.5)', title: 'Blunder' },
 };
 
 const renderBadgeGlyph = (cls: MoveClassification, label: string) => {
@@ -90,6 +142,7 @@ interface ChessBoardProps {
   onPremove?: (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => void;
   showAnnotationTools?: boolean;
   moveBadge?: { square: string; classification: MoveClassification } | null;
+  gameResult?: { result: string; reason?: string | null } | null;
   onMove: (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => boolean;
 }
 
@@ -116,6 +169,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onPremove,
   showAnnotationTools = false,
   moveBadge,
+  gameResult,
   onMove,
 }) => {
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -404,20 +458,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const displayRanks = orientation === 'w' ? RANKS : [...RANKS].reverse();
   const displayFiles = orientation === 'w' ? FILES : [...FILES].reverse();
 
-  const handleSquareKey = (event: React.KeyboardEvent, square: Square, row: number, col: number) => {
-    const offsets: Record<string, [number, number]> = {
-      ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0],
-    };
-    if (event.key in offsets) {
-      event.preventDefault();
-      event.stopPropagation();
-      const [dr, dc] = offsets[event.key];
-      const r = Math.max(0, Math.min(7, row + dr));
-      const c = Math.max(0, Math.min(7, col + dc));
-      const next = (displayFiles[c] + displayRanks[r]) as Square;
-      setFocusSquare(next);
-      boardRef.current?.querySelector<HTMLElement>(`[data-square="${next}"]`)?.focus();
-    } else if (event.key === 'Enter' || event.key === ' ') {
+  const handleSquareKey = (event: React.KeyboardEvent, square: Square, _row: number, _col: number) => {
+    // Allow Arrow keys to bubble up to the app so Left/Right always step moves
+    if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       event.stopPropagation();
       if (!interactive || pendingPromotion) return;
@@ -433,7 +476,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   };
 
   const activeArrow = hintArrow || bestMoveArrow;
-  const arrowColor = hintArrow ? '#38bdf8' : '#10b981';
+  const arrowColor = hintArrow ? '#3b82f6' : 'rgba(21, 120, 27, 0.78)';
 
   const renderArrow = (from: string, to: string, color: string, key: string) => {
     const start = squareToPercent(from, orientation);
@@ -532,7 +575,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 onKeyDown={e => handleSquareKey(e, sq, rIdx, fIdx)}
                 onPointerDown={(e) => handlePointerDown(e, sq)}
                 style={{ backgroundColor: isLight ? themeColors.light : themeColors.dark }}
-                className="relative flex items-center justify-center cursor-pointer"
+                className="relative flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60"
               >
                 {isLastMove && (
                   <div
@@ -561,16 +604,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
                 {fIdx === 0 && (
                   <span
-                    className="absolute top-0.5 left-1 text-[11px] font-bold leading-none pointer-events-none opacity-90"
-                    style={{ color: isLight ? themeColors.dark : themeColors.light }}
+                    className="absolute top-0.5 left-1 text-[11px] font-bold leading-none pointer-events-none"
+                    style={{ color: coordinateInk(isLight ? themeColors.light : themeColors.dark) }}
                   >
                     {rank}
                   </span>
                 )}
                 {rIdx === 7 && (
                   <span
-                    className="absolute bottom-0.5 right-1 text-[11px] font-bold leading-none pointer-events-none opacity-90"
-                    style={{ color: isLight ? themeColors.dark : themeColors.light }}
+                    className="absolute bottom-0.5 right-1 text-[11px] font-bold leading-none pointer-events-none"
+                    style={{ color: coordinateInk(isLight ? themeColors.light : themeColors.dark) }}
                   >
                     {file}
                   </span>
@@ -613,8 +656,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         })}
       </div>
 
-      {/* Classification Badge on Destination Square (Chess.com-style spring pop) */}
+      {/* Lichess-style classification badge on destination square (only ?!, ?, ??) */}
       {moveBadge &&
+        (moveBadge.classification === 'inaccuracy' ||
+          moveBadge.classification === 'mistake' ||
+          moveBadge.classification === 'blunder') &&
         (() => {
           const fileIdx = FILES.indexOf(moveBadge.square[0]);
           const rankIdx = RANKS.indexOf(moveBadge.square[1]);
@@ -623,34 +669,88 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           const meta = CLASSIFICATION_BADGE[moveBadge.classification];
 
           return (
-            <React.Fragment key={`${moveBadge.square}-${moveBadge.classification}`}>
-              {/* Subtle tinted destination square aura */}
-              <div
-                className="absolute pointer-events-none z-10 transition-opacity duration-200"
-                style={{
-                  left: `${col * 12.5}%`,
-                  top: `${row * 12.5}%`,
-                  width: '12.5%',
-                  height: '12.5%',
-                  boxShadow: `inset 0 0 0 2px ${meta.bg}, inset 0 0 18px ${meta.ring}`,
-                }}
-              />
-              {/* Glossy circular corner badge */}
-              <div
-                className="badge-pop absolute z-20 pointer-events-none w-6 h-6 sm:w-[26px] sm:h-[26px] rounded-full flex items-center justify-center text-[11px] text-white ring-2 ring-white/95"
-                style={{
-                  left: `calc(${(col + 1) * 12.5}% - 24px)`,
-                  top: `calc(${row * 12.5}% + 3px)`,
-                  background: `linear-gradient(145deg, ${meta.bg}, ${meta.bg}dd)`,
-                  boxShadow: `0 3px 10px ${meta.ring}, 0 2px 4px rgba(0,0,0,0.45)`,
-                }}
-                title={meta.title}
-              >
-                {renderBadgeGlyph(moveBadge.classification, meta.label)}
-              </div>
-            </React.Fragment>
+            <div
+              key={`${moveBadge.square}-${moveBadge.classification}`}
+              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center text-[10px] sm:text-[12px] font-black text-white shadow-md"
+              style={{
+                right: `calc(${(7 - col) * 12.5}% + 2px)`,
+                top: `calc(${row * 12.5}% + 2px)`,
+                backgroundColor: meta.bg,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.42)',
+              }}
+              title={meta.title}
+            >
+              {renderBadgeGlyph(moveBadge.classification, meta.label)}
+            </div>
           );
         })()}
+
+      {/* Lichess-style Winner / Loser / Draw / Flag / Resign King Badges */}
+      {gameResult && (gameResult.result === '1-0' || gameResult.result === '0-1' || gameResult.result === '1/2-1/2') && (() => {
+        const board = chess.board();
+        let wKingSq: string | null = null;
+        let bKingSq: string | null = null;
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (p?.type === 'k') {
+              if (p.color === 'w') wKingSq = p.square;
+              else bKingSq = p.square;
+            }
+          }
+        }
+        const reasonLower = (gameResult.reason || '').toLowerCase();
+        const isResignOrFlag = reasonLower.includes('resign') || reasonLower.includes('time') || reasonLower.includes('flag');
+        const renderKingBadge = (sq: string | null, bg: string, glyph: 'crown' | 'flag' | 'half' | 'hash', title: string) => {
+          if (!sq) return null;
+          const fi = FILES.indexOf(sq[0]);
+          const ri = RANKS.indexOf(sq[1]);
+          const col = orientation === 'w' ? fi : 7 - fi;
+          const row = orientation === 'w' ? ri : 7 - ri;
+          return (
+            <div
+              key={`kbadge-${sq}`}
+              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center text-white shadow-md"
+              style={{
+                right: `calc(${(7 - col) * 12.5}% + 2px)`,
+                top: `calc(${row * 12.5}% + 2px)`,
+                backgroundColor: bg,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.48)',
+              }}
+              title={title}
+            >
+              {glyph === 'flag' ? (
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
+                  <path d="M5 3v18h2v-7h5l1 2h6V6h-5l-1-2H5z" />
+                </svg>
+              ) : glyph === 'crown' ? (
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
+                  <path d="M3 18h18v2H3v-2zm0-3L2 6l5 4 5-6 5 6 5-4-1 9H3z" />
+                </svg>
+              ) : glyph === 'half' ? (
+                <span className="text-[11px] font-black leading-none">½</span>
+              ) : (
+                <span className="text-[12px] font-black leading-none">#</span>
+              )}
+            </div>
+          );
+        };
+        if (gameResult.result === '1/2-1/2') {
+          return (
+            <>
+              {renderKingBadge(wKingSq, '#8a8f98', 'half', 'Draw')}
+              {renderKingBadge(bKingSq, '#8a8f98', 'half', 'Draw')}
+            </>
+          );
+        }
+        const whiteWon = gameResult.result === '1-0';
+        return (
+          <>
+            {renderKingBadge(whiteWon ? wKingSq : bKingSq, '#629924', 'crown', whiteWon ? 'White wins' : 'Black wins')}
+            {renderKingBadge(whiteWon ? bKingSq : wKingSq, '#db3832', isResignOrFlag ? 'flag' : 'hash', isResignOrFlag ? 'Resigned / Flagged' : 'Checkmated')}
+          </>
+        );
+      })()}
 
       {/* Arrows SVG Overlay */}
       {(activeArrow || queuedPremove || userArrows.length > 0 || (rightDragFrom && arrowPreview)) && (

@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import type { EngineConfig, EngineLine } from '../types/chess';
+import { fetchLichessCloudEval } from '../services/lichessApi';
 
 type MessageHandler = (line: string) => void;
 
@@ -277,6 +278,51 @@ export class StockfishEngine {
 
     const cached = this.evalCache.get(cacheKey);
     if (cached) return cached;
+
+    // Try free Lichess Cloud Eval (depth 40-75 NNUE) first for instant, Lichess-identical accuracy
+    try {
+      const cloud = await Promise.race([
+        fetchLichessCloudEval(fen),
+        new Promise<null>((res) => setTimeout(() => res(null), 900)),
+      ]);
+      if (cloud && cloud.pvs?.length > 0 && cloud.depth >= depth) {
+        const pv0 = cloud.pvs[0];
+        const pv1 = cloud.pvs[1];
+        const pvMoves0 = pv0.moves ? pv0.moves.trim().split(/\s+/) : [];
+        const scoreMate = typeof pv0.mate === 'number' ? pv0.mate : null;
+        const scoreCp =
+          scoreMate !== null
+            ? scoreMate > 0
+              ? 10000 - Math.abs(scoreMate) * 10
+              : -10000 + Math.abs(scoreMate) * 10
+            : pv0.cp ?? 0;
+        const secondScoreCp =
+          pv1 && typeof pv1.cp === 'number'
+            ? pv1.cp
+            : pv1 && typeof pv1.mate === 'number'
+              ? pv1.mate > 0
+                ? 10000 - Math.abs(pv1.mate) * 10
+                : -10000 + Math.abs(pv1.mate) * 10
+              : null;
+        const cloudResult: PositionEvalResult = {
+          scoreCp,
+          scoreMate,
+          bestMoveUci: pvMoves0[0] || '',
+          secondScoreCp,
+          principalVariation: pvMoves0.slice(0, 6),
+          depth: cloud.depth,
+          timeMs: 0,
+        };
+        if (this.evalCache.size >= MAX_CACHE_ENTRIES) {
+          const oldestKey = this.evalCache.keys().next().value;
+          if (oldestKey !== undefined) this.evalCache.delete(oldestKey);
+        }
+        this.evalCache.set(cacheKey, cloudResult);
+        return cloudResult;
+      }
+    } catch {
+      // Fall back cleanly to local Stockfish WASM
+    }
 
     const chess = new Chess(fen);
     if (chess.isCheckmate()) {

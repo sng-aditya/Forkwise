@@ -11,9 +11,10 @@ const ACTIVE_USER_KEY = 'gm_chess_active_user_v1';
 const GAMES_KEY = 'gm_chess_games_v1';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
-  boardTheme: 'emerald',
-  pieceTheme: 'minimal',
+  boardTheme: 'classic',
+  pieceTheme: 'cburnett',
   soundEnabled: true,
+  soundPack: 'classic',
   defaultOrientation: 'w',
   themeMode: 'dark',
   explanationLevel: 'intermediate',

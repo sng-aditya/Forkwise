@@ -20,7 +20,7 @@ export function GameEndDialog({
   reason,
   result,
   mode,
-  bot,
+  bot: _bot,
   humanColor,
   canReview,
   onDismiss,
@@ -54,6 +54,7 @@ export function GameEndDialog({
   return (
     <dialog
       ref={dialog}
+      className="fw-result-dialog"
       aria-labelledby="fw-game-dialog-title"
       onClick={(e) => {
         if (e.target === dialog.current) onDismiss();
@@ -168,9 +169,10 @@ export function GameEndDialog({
         >
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
             <button
+              className="fw-result-primary"
               onClick={onRematch}
               style={{
-                height: '42px',
+                height: '44px',
                 borderRadius: '11px',
                 background: '#a8d58d',
                 border: '1px solid #b8df9e',
@@ -181,16 +183,18 @@ export function GameEndDialog({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '6px',
+                whiteSpace: 'nowrap',
                 cursor: 'pointer',
               }}
             >
               <RotateCcw size={15} />
-              {mode === 'ai' ? `Rematch ${bot.name}` : 'Rematch'}
+              Rematch
             </button>
             <button
+              className="fw-result-secondary"
               onClick={onNewGame}
               style={{
-                height: '42px',
+                height: '44px',
                 borderRadius: '11px',
                 background: '#213529',
                 border: '1px solid #405746',
@@ -200,6 +204,7 @@ export function GameEndDialog({
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                whiteSpace: 'nowrap',
                 cursor: 'pointer',
               }}
             >
@@ -209,6 +214,7 @@ export function GameEndDialog({
 
           {canReview && (
             <button
+              className="fw-result-review"
               onClick={onReview}
               style={{
                 height: '42px',

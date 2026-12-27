@@ -119,8 +119,7 @@ export const GameLibraryScreen: React.FC<GameLibraryScreenProps> = ({
                 {g.analysisSummary && (
                   <div className="text-[11px] text-emerald-400 mt-1 font-mono">
                     Accuracy: {g.analysisSummary.whiteAccuracy}% /{' '}
-                    {g.analysisSummary.blackAccuracy}% • Est. Elo:{' '}
-                    {g.analysisSummary.whiteEstimatedElo} / {g.analysisSummary.blackEstimatedElo}
+                    {g.analysisSummary.blackAccuracy}%
                   </div>
                 )}
               </div>

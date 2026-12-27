@@ -52,10 +52,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* Board & Appearance */}
       {section === 'appearance' && <div className="w-full min-w-0 bg-slate-900/80 border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-white">Board, Pieces & Audio</h3>
-          <span className="text-[11px] text-slate-400">
-            {BOARD_THEMES[preferences.boardTheme].name} · {PIECE_THEMES[preferences.pieceTheme].name}
-          </span>
+          <div>
+            <h3 className="text-sm font-bold text-white">Board, Pieces & Audio</h3>
+            <span className="text-[11px] text-slate-400">
+              {BOARD_THEMES[preferences.boardTheme].name} · {PIECE_THEMES[preferences.pieceTheme].name}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.pack = 'classic';
+              onUpdatePreferences({
+                ...preferences,
+                boardTheme: 'classic',
+                pieceTheme: 'cburnett',
+                soundPack: 'classic',
+                soundEnabled: true,
+                defaultOrientation: 'w',
+              });
+            }}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset to Default
+          </button>
         </div>
 
         {/* Live 4x4 preview so users immediately see board theme + piece style */}

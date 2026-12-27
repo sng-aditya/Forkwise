@@ -1,6 +1,7 @@
 import type { SoundPack } from '../types/chess';
 
 export const SOUND_PACKS: Record<SoundPack, { name: string; desc: string }> = {
+  lichess: { name: 'Standard (Open Source)', desc: 'Crisp wooden tap & capture MP3s' },
   classic: { name: 'Classic Wood', desc: 'Bassy tournament wood thud & clash' },
   studio: { name: 'Crisp Studio', desc: 'Tight modern click & punchy snap' },
   soft: { name: 'Soft Felt', desc: 'Warm muted tap & calm chimes' },
@@ -9,8 +10,26 @@ export const SOUND_PACKS: Record<SoundPack, { name: string; desc: string }> = {
 class ChessSoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private mp3Cache: Record<string, HTMLAudioElement> = {};
   public enabled = true;
   public pack: SoundPack = 'classic';
+
+  private playMp3(file: string): boolean {
+    if (!this.enabled || this.pack !== 'lichess' || typeof Audio === 'undefined') return false;
+    try {
+      let audio = this.mp3Cache[file];
+      if (!audio) {
+        audio = new Audio(`/sounds/lichess/${file}`);
+        audio.preload = 'auto';
+        this.mp3Cache[file] = audio;
+      }
+      audio.currentTime = 0;
+      void audio.play().catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   private getContext(): AudioContext | null {
     if (!this.enabled) return null;
@@ -148,6 +167,7 @@ class ChessSoundEngine {
   }
 
   playMove() {
+    if (this.playMp3('Move.mp3')) return;
     this.playWoodHit({
       bassStart: 128,
       bassEnd: 44,
@@ -158,6 +178,7 @@ class ChessSoundEngine {
   }
 
   playCapture() {
+    if (this.playMp3('Capture.mp3')) return;
     // Unmistakable two-stage wood-on-wood clash + deep bass thump
     this.playWoodHit({
       bassStart: 195,
@@ -180,17 +201,23 @@ class ChessSoundEngine {
   }
 
   playCastle() {
+    if (this.playMp3('Move.mp3')) {
+      setTimeout(() => void this.playMp3('Move.mp3'), 95);
+      return;
+    }
     this.playWoodHit({ bassStart: 126, bassEnd: 44, bassVol: 0.42, clackFreq: 1500, clackVol: 0.28, delay: 0 });
     this.playWoodHit({ bassStart: 146, bassEnd: 48, bassVol: 0.42, clackFreq: 1760, clackVol: 0.32, delay: 0.095 });
   }
 
   playCheck() {
+    if (this.playMp3('GenericNotify.mp3')) return;
     this.playWoodHit({ bassStart: 142, bassEnd: 45, bassVol: 0.46, clackFreq: 1950, clackVol: 0.38, delay: 0 });
     this.playTone(587.33, 440, 0.18, 'sine', 0.17, 0.015);
     this.playTone(880, 659.25, 0.14, 'triangle', 0.08, 0.025);
   }
 
   playPromote() {
+    if (this.playMp3('GenericNotify.mp3')) return;
     this.playWoodHit({ bassStart: 132, bassEnd: 45, bassVol: 0.42, clackFreq: 1750, clackVol: 0.32, delay: 0 });
     this.playTone(440, 554.37, 0.12, 'triangle', 0.14, 0.03);
     this.playTone(554.37, 659.25, 0.14, 'triangle', 0.14, 0.09);
@@ -198,6 +225,7 @@ class ChessSoundEngine {
   }
 
   playGameEnd(isWin = true) {
+    if (this.playMp3(isWin ? 'Victory.mp3' : 'Defeat.mp3')) return;
     // Dramatic impact + distinct victory / defeat checkmate cadence
     this.playWoodHit({ bassStart: 105, bassEnd: 35, bassVol: 0.56, clackFreq: 1450, clackVol: 0.38, delay: 0, duration: 0.14 });
     if (isWin) {
