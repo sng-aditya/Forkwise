@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ClipboardPaste, FileUp, Grid3X3, Image as ImageIcon, Sparkles, Upload } from 'lucide-react';
+import { ClipboardPaste, FileUp, Grid3X3, Image as ImageIcon, Microscope, Sparkles, Upload } from 'lucide-react';
 import type { SavedPositionRecord } from '../services/positionStore';
 import type { BoardTheme, PieceTheme } from '../types/chess';
 import { parseSinglePgnWithReason } from '../utils/pgnTools';
@@ -43,9 +43,16 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
     if (incomingImageDataUrl) setTab('image');
   }, [incomingImageDataUrl]);
 
+  const MAX_PGN_FILE_BYTES = 2 * 1024 * 1024;
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_PGN_FILE_BYTES) {
+      setError('File is too large (max 2 MB). Please upload a smaller PGN or text file.');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -56,6 +63,9 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
           setError('');
         }
       }
+    };
+    reader.onerror = () => {
+      setError('Could not read the uploaded file. Please try again.');
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -92,30 +102,64 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
     <div className="max-w-[1160px] mx-auto px-4 py-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-white">Analyse</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h1 className="text-2xl font-bold" style={{ color: 'var(--text)' }}>
+            Analyse
+          </h1>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
             Import a PGN, set up a board, or scan a chessboard screenshot.
           </p>
         </div>
 
-        <div className="flex items-center bg-slate-900 p-1 rounded-xl border border-white/10 gap-1">
-          <button
-            onClick={() => setTab('pgn')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
-              tab === 'pgn' ? 'bg-emerald-600 text-white shadow' : 'text-slate-300 hover:text-white'
-            }`}
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Analysis input method"
+            className="flex items-center p-1 rounded-xl border gap-1"
+            style={{ backgroundColor: 'var(--surface-inset)', borderColor: 'var(--line)' }}
           >
-            <Upload className="w-3.5 h-3.5" />
-            PGN / Board
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'pgn'}
+              onClick={() => setTab('pgn')}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+              style={
+                tab === 'pgn'
+                  ? { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }
+                  : { color: 'var(--muted)' }
+              }
+            >
+              <Upload className="w-3.5 h-3.5" />
+              PGN / Board
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'image'}
+              onClick={() => setTab('image')}
+              className="px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+              style={
+                tab === 'image'
+                  ? { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }
+                  : { color: 'var(--muted)' }
+              }
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              From Screenshot
+            </button>
+          </div>
           <button
-            onClick={() => setTab('image')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
-              tab === 'image' ? 'bg-emerald-600 text-white shadow' : 'text-slate-300 hover:text-white'
-            }`}
+            type="button"
+            onClick={onStartBlankBoard}
+            className="px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'var(--warn-soft)',
+              borderColor: 'var(--warn)',
+              color: 'var(--warn)',
+            }}
           >
-            <ImageIcon className="w-3.5 h-3.5" />
-            From Screenshot
+            <Microscope className="w-3.5 h-3.5" />
+            Open Board
           </button>
         </div>
       </div>
@@ -132,14 +176,28 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
       ) : (
         <>
       {/* Paste box on top */}
-      <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex flex-col gap-3">
+      <div
+        className="border rounded-2xl p-5 flex flex-col gap-3"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-sm font-bold text-white">Paste PGN Notation or FEN String</label>
+          <label
+            htmlFor="analyse-pgn-input"
+            className="text-sm font-bold"
+            style={{ color: 'var(--text)' }}
+          >
+            Paste PGN Notation or FEN String
+          </label>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onLoadSampleGame}
-              className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/30 text-sky-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                borderColor: 'var(--accent)',
+                color: 'var(--accent)',
+              }}
             >
               <Sparkles className="w-3.5 h-3.5" />
               Sample Game
@@ -147,7 +205,12 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
             <button
               type="button"
               onClick={() => void handleClipboardPaste()}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                borderColor: 'var(--line)',
+                color: 'var(--text)',
+              }}
             >
               <ClipboardPaste className="w-3.5 h-3.5" />
               Paste
@@ -155,6 +218,7 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
           </div>
         </div>
         <textarea
+          id="analyse-pgn-input"
           value={pasteText}
           onChange={(e) => {
             setPasteText(e.target.value);
@@ -162,14 +226,25 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
           }}
           rows={5}
           placeholder={`[Event "Game"]\n1. e4 e5 2. Nf3 Nc6 ...`}
-          className="w-full bg-slate-950 border border-white/15 rounded-xl p-3 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+          className="w-full border rounded-xl p-3 text-xs font-mono focus:outline-none focus:ring-1"
+          style={{
+            backgroundColor: 'var(--surface-inset)',
+            borderColor: 'var(--line)',
+            color: 'var(--text)',
+          }}
         />
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && (
+          <p role="alert" className="text-xs font-medium" style={{ color: 'var(--danger)' }}>
+            {error}
+          </p>
+        )}
         <div className="flex justify-end">
           <button
+            type="button"
             onClick={handlePasteSubmit}
             disabled={!pasteText.trim()}
-            className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer transition"
+            className="px-5 py-2.5 rounded-xl disabled:opacity-40 text-xs font-semibold cursor-pointer transition-opacity"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
           >
             Analyse →
           </button>
@@ -179,26 +254,45 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
       {/* Two clean secondary options: Analyse on Board then Upload PGN File */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <button
+          type="button"
           onClick={onStartBlankBoard}
-          className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex items-center gap-4 text-left hover:border-amber-500/40 transition cursor-pointer"
+          className="border rounded-2xl p-5 flex items-center gap-4 text-left transition-colors cursor-pointer"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
         >
-          <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+          <div
+            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+            style={{ backgroundColor: 'var(--warn-soft)', color: 'var(--warn)' }}
+          >
             <Grid3X3 className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-white">Analyse on Board</h3>
-            <p className="text-xs text-slate-400 mt-0.5">Start from a fresh interactive board.</p>
+            <h2 className="text-base font-bold" style={{ color: 'var(--text)' }}>
+              Analyse on Board
+            </h2>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
+              Start from a fresh interactive board.
+            </p>
           </div>
         </button>
 
-        <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-emerald-500/40 transition">
+        <div
+          className="border rounded-2xl p-5 flex items-center justify-between gap-4 transition-colors"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
+        >
           <div className="flex items-center gap-4 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+            <div
+              className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
               <FileUp className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base font-bold text-white">Upload PGN File</h3>
-              <p className="text-xs text-slate-400 mt-0.5">.pgn or .txt file</p>
+              <h2 className="text-base font-bold" style={{ color: 'var(--text)' }}>
+                Upload PGN File
+              </h2>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
+                .pgn or .txt file (max 2 MB)
+              </p>
             </div>
           </div>
           <input
@@ -209,8 +303,10 @@ export const AnalyseGameScreen: React.FC<AnalyseGameScreenProps> = ({
             className="hidden"
           />
           <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer transition shrink-0"
+            className="px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-opacity shrink-0"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
           >
             Upload
           </button>

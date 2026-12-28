@@ -13,11 +13,42 @@ function stampServiceWorkerVersion() {
     name: 'forkwise-sw-version',
     apply: 'build' as const,
     closeBundle() {
-      const swPath = path.resolve(process.cwd(), 'dist/sw.js');
+      const distDir = path.resolve(process.cwd(), 'dist');
+      const swPath = path.join(distDir, 'sw.js');
       if (!fs.existsSync(swPath)) return;
-      const source = fs.readFileSync(swPath, 'utf8');
-      if (!source.includes('__SW_VERSION__')) return;
-      fs.writeFileSync(swPath, source.replaceAll('__SW_VERSION__', version), 'utf8');
+
+      const htmlPath = path.join(distDir, 'index.html');
+      const precacheAssets: string[] = [];
+      if (fs.existsSync(htmlPath)) {
+        const html = fs.readFileSync(htmlPath, 'utf8');
+        const assetRegex = /(?:src|href)="(\/assets\/[^"]+)"/g;
+        let match: RegExpExecArray | null;
+        while ((match = assetRegex.exec(html)) !== null) {
+          const assetUrl = match[1];
+          if (
+            assetUrl.includes('vendor-onnx') ||
+            assetUrl.endsWith('.wasm') ||
+            assetUrl.endsWith('.onnx')
+          ) {
+            continue;
+          }
+          if (!precacheAssets.includes(assetUrl)) {
+            precacheAssets.push(assetUrl);
+          }
+        }
+      }
+
+      let source = fs.readFileSync(swPath, 'utf8');
+      if (source.includes('__SW_VERSION__')) {
+        source = source.replaceAll('__SW_VERSION__', version);
+      }
+      if (source.includes('/* __SW_PRECACHE_ASSETS__ */ []')) {
+        source = source.replace(
+          '/* __SW_PRECACHE_ASSETS__ */ []',
+          JSON.stringify(precacheAssets)
+        );
+      }
+      fs.writeFileSync(swPath, source, 'utf8');
     },
   };
 }
@@ -56,6 +87,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('\0vite/') || id.includes('vite/preload-helper')) {
+            return 'vendor-react';
+          }
           if (!id.includes('node_modules')) return;
           if (id.includes('/onnxruntime-web/') || id.includes('\\onnxruntime-web\\') || id.includes('/@scoriiu/fenshot/') || id.includes('\\@scoriiu\\fenshot\\')) {
             return 'vendor-onnx';

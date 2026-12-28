@@ -12,6 +12,8 @@
   --accent-hover: #c2dfaa;
   --on-accent: #192318;
   --accent-soft: #2b3b2d;
+  --danger-bg: #b91c1c;
+  --on-danger: #ffffff;
   background: var(--page) !important;
   color: var(--text);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -271,18 +273,31 @@
 [class~="text-green-500"]) {
   color: var(--accent) !important;
 }
-.fw-app :is([class~="text-white"],[class~="text-slate-100"],[class~="text-slate-200"],[class~="text-slate-300"]) { color: var(--text) !important; }
+.fw-app :is([class~="bg-red-600"], [class~="bg-red-700"], [class~="bg-rose-600"], .fw-danger-btn) {
+  background-color: var(--danger-bg, #b91c1c) !important;
+  color: var(--on-danger, #ffffff) !important;
+}
+.fw-app :is([class~="bg-red-600"], [class~="bg-red-700"], [class~="bg-rose-600"], .fw-danger-btn):hover:not(:disabled) {
+  background-color: #991b1b !important;
+}
+.fw-app :is([class~="bg-red-600"], [class~="bg-red-700"], [class~="bg-rose-600"], .fw-danger-btn) :is(span, svg) {
+  color: inherit !important;
+}
+.fw-app :is([class~="text-white"],[class~="text-slate-100"],[class~="text-slate-200"],[class~="text-slate-300"]):not([class~="bg-red-600"]):not([class~="bg-red-700"]):not([class~="bg-red-500"]):not([class~="bg-rose-600"]):not([class~="bg-emerald-600"]):not([class~="bg-emerald-500"]):not([class~="bg-sky-600"]):not([class~="bg-sky-500"]):not([class~="bg-blue-600"]):not([class~="bg-indigo-600"]):not([class~="bg-violet-600"]):not(.fw-eval-bar):not(.fw-danger-btn):not([data-on-dark]) { color: var(--text) !important; }
 .fw-app :is([class~="text-slate-400"],[class~="text-slate-500"]) { color: var(--muted) !important; }
-.fw-app :is([class~="bg-emerald-600"],[class~="bg-emerald-500"],[class~="bg-sky-600"],[class~="bg-sky-500"]) :is(span,svg) { color: inherit !important; }
+.fw-app :is([class~="bg-emerald-600"],[class~="bg-emerald-500"],[class~="bg-sky-600"],[class~="bg-sky-500"]) :is(span,svg),
+.fw-app .fw-eval-bar :is(span,div),
+.fw-app [data-on-dark] :is(span,svg,strong,p),
+.fw-app .fw-badge-dark :is(span,svg) { color: inherit !important; }
 .fw-app :is([class~="border-white/5"],[class~="border-white/10"],[class~="border-white/15"],[class~="border-white/20"]) { border-color: var(--line) !important; }
 .fw-app :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea) {
   border-color: var(--line) !important;
   color: var(--text);
 }
 .fw-app :is(select, textarea, input) { accent-color: var(--accent); }
-.fw-app :is(button, select, summary, input, textarea):focus-visible {
-  outline: 2px solid var(--accent) !important;
-  outline-offset: 3px;
+.fw-app :is(button, a, select, summary, input, textarea):focus-visible:not([data-square]) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .fw-app :is(button, select, summary) { cursor: pointer; }
 .fw-app button:not(.fw-move-cell):not([role="switch"]):not(.fw-compact-btn), .fw-app select, .fw-app summary {
@@ -355,7 +370,7 @@
   .fw-app .fw-hero { padding: 19px; }
 }
 
-.fw-app button.fw-timeline-bar { min-height: 0; min-width: 3px; }
+.fw-app button.fw-timeline-bar { min-height: 24px; min-width: 6px; padding-block: 4px; background-clip: content-box; }
 .fw-app .fw-move-cell { min-height: 28px; }
 .fw-app .fw-skip-link {
   position: fixed; top: 8px; left: 8px; z-index: 100;
@@ -522,8 +537,9 @@
 .fw-board-stage .aspect-square { max-width: none; }
 #workspace-content:has(.fw-board-stage) > footer { display: none !important; }
 .fw-app [data-square]:focus-visible {
-  outline: 3px solid #18231a;
-  outline-offset: -4px;
+  outline: 3px solid #111 !important;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px #fff;
   z-index: 2;
 }
 .fw-play-setup > div:first-child > .inline-flex { flex-wrap: wrap; }
@@ -603,13 +619,5 @@
   #workspace-content:has(.fw-online-active) > header { display: none; }
   .fw-online-active { padding-block: 3px; }
   .fw-online-active .fw-online-heading-actions button { min-height: 34px; padding-block: 4px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fw-app *, .fw-app *::before, .fw-app *::after {
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-    scroll-behavior: auto !important;
-  }
 }
 

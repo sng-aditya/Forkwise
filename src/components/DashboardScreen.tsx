@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -86,8 +86,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   );
 
   const fingerprint = useMemo(() => computeChessFingerprint(games), [games]);
-  const streakInfo = useMemo(() => readTrainingStreak(), []);
-  const mistakesDue = useMemo(() => readMistakesDue(), []);
+  const [streakInfo, setStreakInfo] = useState(() => readTrainingStreak());
+  const [mistakesDue, setMistakesDue] = useState(() => readMistakesDue());
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || e.key === STREAK_KEY) {
+        setStreakInfo(readTrainingStreak());
+      }
+      if (!e.key || e.key === MISTAKE_CARDS_KEY) {
+        setMistakesDue(readMistakesDue());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const avgAccuracy =
     analyzedGames.length > 0
@@ -165,9 +178,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-2.5 sm:gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight truncate" style={{ color: 'var(--text)' }}>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight truncate" style={{ color: 'var(--text)' }}>
             Welcome back, {user.displayName}
-          </h2>
+          </h1>
           <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--muted)' }}>
             {user.isGuest ? 'Guest workspace · Stored locally on this device' : user.email}
           </p>

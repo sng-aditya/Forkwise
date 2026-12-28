@@ -17,8 +17,9 @@ import {
   Loader2,
   Radio,
   RefreshCw,
-  RotateCcw,
   Trophy,
+  Volume2,
+  VolumeX,
   WifiOff,
 } from 'lucide-react';
 import {
@@ -40,9 +41,12 @@ import {
   cpToWinningChances,
 } from '../utils/analysis';
 import { ChessPiece } from '../utils/chessPieces';
+import { computeCapturedAndMaterial } from '../utils/material';
+import { soundEngine } from '../utils/sound';
 import { ChessBoard } from './ChessBoard';
 import { EvalBar } from './EvalBar';
 import { useChessShortcuts } from '../hooks/useChessShortcuts';
+import { buildBroadcastPath, parseBroadcastPath } from '../utils/routes';
 
 interface BroadcastsScreenProps {
   onOpenPgn?: (pgn: string) => void;
@@ -197,8 +201,135 @@ interface ParsedPgnGame {
 }
 
 const MAT_VAL: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
-const POLL_INTERVAL_MS = 4000;
+const POLL_FOCUSED_MS = 4500;
+const POLL_ROUND_MS = 8000;
 const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+type ParsedPieceCell = { type: 'p' | 'n' | 'b' | 'r' | 'q' | 'k'; color: 'w' | 'b' } | null;
+
+/**
+ * Single-pass direct FEN parser for MiniBoard: returns 8x8 piece grid + material score
+ * without constructing a chess.js instance.
+ */
+function parseFenBoardAndMaterial(fen: string): { board: ParsedPieceCell[][]; materialCp: number } {
+  const placement = (fen || STARTING_FEN).trim().split(/\s+/)[0] || '';
+  const ranks = placement.split('/');
+  const board: ParsedPieceCell[][] = [];
+  let materialCp = 0;
+
+  for (let r = 0; r < 8; r++) {
+    const row: ParsedPieceCell[] = [];
+    const rankStr = ranks[r] || '';
+    for (let i = 0; i < rankStr.length && row.length < 8; i++) {
+      const ch = rankStr[i];
+      const code = ch.charCodeAt(0);
+      if (code >= 49 && code <= 56) {
+        const emptyCount = code - 48;
+        for (let k = 0; k < emptyCount && row.length < 8; k++) {
+          row.push(null);
+        }
+      } else {
+        const lower = ch.toLowerCase();
+        if (lower === 'p' || lower === 'n' || lower === 'b' || lower === 'r' || lower === 'q' || lower === 'k') {
+          const color: 'w' | 'b' = ch === lower ? 'b' : 'w';
+          row.push({ type: lower, color });
+          materialCp += color === 'w' ? MAT_VAL[lower] : -MAT_VAL[lower];
+        }
+      }
+    }
+    while (row.length < 8) row.push(null);
+    board.push(row);
+  }
+  return { board, materialCp };
+}
+
+function computeRoundSignature(detail: BroadcastRoundDetail): string {
+  return detail.games
+    .map(
+      (g) =>
+        `${g.id}:${g.fen}:${g.status}:${g.lastMove || ''}:${g.players[0]?.clock ?? ''}:${g.players[1]?.clock ?? ''}`
+    )
+    .join('|');
+}
+
+// Single shared 1s clock ticker so all live ClockDisplay instances tick in lockstep.
+const clockListeners = new Set<() => void>();
+let sharedClockTimer: number | null = null;
+let sharedClockNow = Date.now();
+
+function startSharedClockTimer() {
+  if (sharedClockTimer !== null) return;
+  sharedClockNow = Date.now();
+  sharedClockTimer = window.setInterval(() => {
+    sharedClockNow = Date.now();
+    clockListeners.forEach((fn) => fn());
+  }, 1000);
+}
+
+function stopSharedClockTimerIfIdle() {
+  if (clockListeners.size === 0 && sharedClockTimer !== null) {
+    window.clearInterval(sharedClockTimer);
+    sharedClockTimer = null;
+  }
+}
+
+function useClockTick(enabled: boolean): number {
+  const [tick, setTick] = useState(() => sharedClockNow);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const listener = () => setTick(sharedClockNow);
+    clockListeners.add(listener);
+    startSharedClockTimer();
+    setTick(Date.now());
+    return () => {
+      clockListeners.delete(listener);
+      stopSharedClockTimerIfIdle();
+    };
+  }, [enabled]);
+
+  return tick;
+}
+
+function playMoveSound(san?: string, fen?: string) {
+  if (!soundEngine.enabled) return;
+  if (san) {
+    if (san.includes('#')) {
+      soundEngine.playCheckmate();
+      return;
+    }
+    if (san.includes('+')) {
+      soundEngine.playCheck();
+      return;
+    }
+    if (san.includes('O-O')) {
+      soundEngine.playCastle();
+      return;
+    }
+    if (san.includes('x')) {
+      soundEngine.playCapture();
+      return;
+    }
+    soundEngine.playMove();
+    return;
+  }
+  if (fen) {
+    try {
+      const chess = new Chess(normalizeFen(fen));
+      if (chess.isCheckmate()) {
+        soundEngine.playCheckmate();
+        return;
+      }
+      if (chess.isCheck()) {
+        soundEngine.playCheck();
+        return;
+      }
+    } catch {
+      // Fall through to generic move sound
+    }
+  }
+  soundEngine.playMove();
+}
 
 function quickMaterialCp(fen: string): number {
   try {
@@ -345,29 +476,19 @@ interface ClockDisplayProps {
 }
 
 /**
- * Isolated ticking clock component so 1s updates never re-render the board or game lists.
+ * Isolated ticking clock component backed by one shared 1s timer so all live clocks tick in lockstep.
  */
 const ClockDisplay = React.memo<ClockDisplayProps>(
   ({ baseClockCs, fetchedAt, isRunning, className }) => {
-    const [now, setNow] = useState(() => Date.now());
-
-    useEffect(() => {
-      setNow(Date.now());
-      if (!isRunning || typeof baseClockCs !== 'number' || !Number.isFinite(baseClockCs)) {
-        return;
-      }
-      const id = window.setInterval(() => {
-        setNow(Date.now());
-      }, 1000);
-      return () => window.clearInterval(id);
-    }, [isRunning, baseClockCs, fetchedAt]);
+    const hasClock = typeof baseClockCs === 'number' && Number.isFinite(baseClockCs);
+    const now = useClockTick(isRunning && hasClock);
 
     const displayCs = useMemo(() => {
-      if (typeof baseClockCs !== 'number' || !Number.isFinite(baseClockCs)) return undefined;
-      if (!isRunning) return Math.max(0, baseClockCs);
+      if (!hasClock) return undefined;
+      if (!isRunning) return Math.max(0, baseClockCs!);
       const elapsedCs = Math.max(0, Math.floor((now - fetchedAt) / 10));
-      return Math.max(0, baseClockCs - elapsedCs);
-    }, [baseClockCs, fetchedAt, isRunning, now]);
+      return Math.max(0, baseClockCs! - elapsedCs);
+    }, [baseClockCs, fetchedAt, hasClock, isRunning, now]);
 
     return <span className={className}>{formatClockCs(displayCs)}</span>;
   }
@@ -375,23 +496,17 @@ const ClockDisplay = React.memo<ClockDisplayProps>(
 ClockDisplay.displayName = 'ClockDisplay';
 
 const MiniBoard = React.memo<{ fen: string; lastMove?: string }>(({ fen, lastMove }) => {
-  const safeFen = useMemo(() => normalizeFen(fen), [fen]);
-  const board = useMemo(() => {
-    try {
-      return new Chess(safeFen).board();
-    } catch {
-      return new Chess().board();
-    }
-  }, [safeFen]);
-
-  const evalCp = useMemo(() => quickMaterialCp(safeFen), [safeFen]);
-  const whitePct = Math.max(5, Math.min(95, 50 + 50 * (2 / (1 + Math.exp(-0.004 * evalCp)) - 1)));
+  const { board, materialCp } = useMemo(() => parseFenBoardAndMaterial(fen), [fen]);
+  const whitePct = Math.max(5, Math.min(95, 50 + 50 * (2 / (1 + Math.exp(-0.004 * materialCp)) - 1)));
   const from = lastMove && lastMove.length >= 4 ? lastMove.slice(0, 2) : null;
   const to = lastMove && lastMove.length >= 4 ? lastMove.slice(2, 4) : null;
 
   return (
     <div className="flex items-stretch gap-1 w-full">
-      <div className="relative grid grid-cols-8 grid-rows-8 flex-1 aspect-square rounded-lg overflow-hidden ring-1 ring-white/15 bg-slate-950">
+      <div
+        className="relative grid grid-cols-8 grid-rows-8 flex-1 aspect-square rounded-lg overflow-hidden ring-1 ring-[var(--line)]"
+        style={{ backgroundColor: 'var(--surface-inset)' }}
+      >
         {board.map((row, r) =>
           row.map((sq, c) => {
             const coord = `${'abcdefgh'[c]}${8 - r}`;
@@ -418,6 +533,7 @@ const MiniBoard = React.memo<{ fen: string; lastMove?: string }>(({ fen, lastMov
                       color={sq.color}
                       theme="cburnett"
                       className="w-full h-full"
+                      disableShadow
                     />
                   </div>
                 )}
@@ -465,7 +581,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   const [roundPgnGames, setRoundPgnGames] = useState<ParsedPgnGame[]>([]);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null); // null = Live / latest
   const [variation, setVariation] = useState<VariationState | null>(null);
-  const [showEvalBar, setShowEvalBar] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => soundEngine.enabled);
 
   // Live Engine On/Off state (ON by default; Cloud Eval fast-path + Stockfish 19 WASM)
   const [engineEnabled, setEngineEnabled] = useState(true);
@@ -477,6 +593,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   const [evalCacheVersion, setEvalCacheVersion] = useState(0);
   const [autoTagging, setAutoTagging] = useState(false);
   const [copiedPgn, setCopiedPgn] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
   // Cancellation & anti-overlap refs
@@ -488,9 +605,19 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   const pollTimerRef = useRef<number | null>(null);
   const roundInFlightRef = useRef<boolean>(false);
   const pollGenRef = useRef<number>(0);
+  const lastRawPgnRef = useRef<string>('');
+  const lastRoundSigRef = useRef<string>('');
   const engineRef = useRef<StockfishEngine | null>(null);
   const engineSeqRef = useRef<number>(0);
-  const moveListEndRef = useRef<HTMLDivElement | null>(null);
+  const moveListContainerRef = useRef<HTMLDivElement | null>(null);
+  const focusedGameIdRef = useRef<string | null>(null);
+  const prevLiveMoveRef = useRef<{
+    gameId: string;
+    lastMove: string;
+    moveCount: number;
+    fen: string;
+    playedLastMove: string;
+  } | null>(null);
   const evalCacheRef = useRef<Map<string, Map<number, CachedPositionEval>>>(new Map());
   const moveBadgesRef = useRef<Map<string, MoveClassification | null>>(new Map());
   const currentEvalPlyPosRef = useRef<number | null>(null);
@@ -552,6 +679,56 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     setLoading(false);
   }, []);
 
+  const restoredUrlRef = useRef(false);
+  const initialUrlParams = useMemo(() => {
+    if (typeof window === 'undefined') return { round: null as string | null, board: null as string | null };
+    const fromPath = parseBroadcastPath(window.location.pathname);
+    const params = new URLSearchParams(window.location.search);
+    return {
+      round: fromPath.roundId || params.get('round'),
+      board: fromPath.boardId || params.get('board'),
+    };
+  }, []);
+
+  // Sync clean Lichess/Chess.com-style path URLs: /broadcasts/<tour-slug>/<roundId>/<boardId>
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!restoredUrlRef.current && (initialUrlParams.round || initialUrlParams.board)) return;
+    const desiredPath = buildBroadcastPath(
+      selected?.tour?.name,
+      selected?.round?.id,
+      selected?.round?.id ? focusedGameId : null,
+    );
+    const url = new URL(window.location.href);
+    url.searchParams.delete('tour');
+    url.searchParams.delete('round');
+    url.searchParams.delete('board');
+    const nextUrl = `${desiredPath}${url.search}${url.hash}`;
+    const currUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currUrl) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  }, [selected, focusedGameId, initialUrlParams.round, initialUrlParams.board]);
+
+  // Restore exact tournament round & focused board on initial mount from URL query params
+  useEffect(() => {
+    if (restoredUrlRef.current) return;
+    if (!initialUrlParams.round) {
+      restoredUrlRef.current = true;
+      return;
+    }
+    const all = [...activeItems, ...upcomingItems];
+    if (all.length === 0) return;
+    const match = all.find((item) => item.round?.id === initialUrlParams.round);
+    restoredUrlRef.current = true;
+    if (match) {
+      setSelected(match);
+      if (initialUrlParams.board) {
+        setFocusedGameId(initialUrlParams.board);
+      }
+    }
+  }, [activeItems, upcomingItems, initialUrlParams.round, initialUrlParams.board]);
+
   useEffect(() => {
     void loadTop();
     return () => {
@@ -579,9 +756,11 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
 
     const pgnText = await fetchBroadcastRoundPgn(roundId, { signal: controller.signal });
     if (controller.signal.aborted || pollGenRef.current !== gen || !pgnText) return;
+    if (pgnText === lastRawPgnRef.current) return;
 
     const parsed = parseRoundPgnGames(pgnText);
     if (parsed.length > 0) {
+      lastRawPgnRef.current = pgnText;
       setRoundPgnGames(parsed);
     }
   }, []);
@@ -611,8 +790,12 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       }
 
       if (res.ok) {
-        setRoundDetail(res.data);
-        setFetchedAt(Date.now());
+        const nextSig = computeRoundSignature(res.data);
+        if (nextSig !== lastRoundSigRef.current) {
+          lastRoundSigRef.current = nextSig;
+          setRoundDetail(res.data);
+          setFetchedAt(Date.now());
+        }
         setRoundError(null);
         setStaleError(null);
       } else if (res.error.kind !== 'aborted') {
@@ -628,10 +811,20 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       }
       return res.ok;
     },
-    []
+    [fetchRoundPgnSilent]
   );
 
-  // Sequential anti-overlap polling while watching a tournament round
+  // Adaptive polling interval: 4.5s focused on a live board, 8s on round grid
+  const getPollIntervalMs = useCallback(() => {
+    return focusedGameIdRef.current ? POLL_FOCUSED_MS : POLL_ROUND_MS;
+  }, []);
+
+  // Keep focusedGameIdRef synced for adaptive polling
+  useEffect(() => {
+    focusedGameIdRef.current = focusedGameId;
+  }, [focusedGameId]);
+
+  // Sequential anti-overlap polling that pauses while tab is hidden and resumes immediately on visibilitychange
   useEffect(() => {
     if (!selected) {
       stopRoundPolling();
@@ -641,36 +834,67 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     stopRoundPolling();
     const currentGen = pollGenRef.current;
 
-    const runLoop = async (first: boolean) => {
+    const scheduleNext = () => {
       if (pollGenRef.current !== currentGen) return;
-      await fetchRoundOnce(selected, !first, currentGen);
-      if (pollGenRef.current !== currentGen) return;
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      if (typeof document !== 'undefined' && document.hidden) return;
       pollTimerRef.current = window.setTimeout(() => {
         void runLoop(false);
-      }, POLL_INTERVAL_MS);
+      }, getPollIntervalMs());
+    };
+
+    const runLoop = async (first: boolean) => {
+      if (pollGenRef.current !== currentGen) return;
+      if (typeof document !== 'undefined' && document.hidden && !first) return;
+      await fetchRoundOnce(selected, !first, currentGen);
+      scheduleNext();
+    };
+
+    const onVisibilityChange = () => {
+      if (pollGenRef.current !== currentGen) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        if (pollTimerRef.current !== null) {
+          window.clearTimeout(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+        return;
+      }
+      if (pollTimerRef.current !== null) {
+        window.clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      void runLoop(false);
     };
 
     void runLoop(true);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       stopRoundPolling();
     };
-  }, [selected?.round.id, selected, fetchRoundOnce, stopRoundPolling]);
+  }, [selected?.round.id, selected, fetchRoundOnce, stopRoundPolling, getPollIntervalMs]);
 
   // Reset variation branch, move cursor & copy confirmation whenever user selects a different game or round
   useEffect(() => {
     setVariation(null);
     setHistoryCursor(null);
     setCopiedPgn(false);
+    setCopyError(false);
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
     }
   }, [focusedGameId, selected?.round.id]);
 
-  // Clear round PGN games when switching rounds
+  // Clear round PGN games & diff signatures when switching rounds
   useEffect(() => {
     setRoundPgnGames([]);
+    lastRawPgnRef.current = '';
+    lastRoundSigRef.current = '';
   }, [selected?.round.id]);
 
   const manualRefreshRound = useCallback(() => {
@@ -684,13 +908,13 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         const nextPoll = async () => {
           await fetchRoundOnce(selected, true, currentGen);
           if (pollGenRef.current !== currentGen) return;
-          pollTimerRef.current = window.setTimeout(() => void nextPoll(), POLL_INTERVAL_MS);
+          pollTimerRef.current = window.setTimeout(() => void nextPoll(), getPollIntervalMs());
         };
         void nextPoll();
-      }, POLL_INTERVAL_MS);
+      }, getPollIntervalMs());
     };
     void run();
-  }, [selected, stopRoundPolling, fetchRoundOnce]);
+  }, [selected, stopRoundPolling, fetchRoundOnce, getPollIntervalMs]);
 
   const focusedGameIndex = useMemo(
     () => (roundDetail?.games || []).findIndex((g) => g.id === focusedGameId),
@@ -707,7 +931,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     return matchPgnGame(roundPgnGames, focusedGame, focusedGameIndex);
   }, [roundPgnGames, focusedGame, focusedGameIndex]);
 
-  const playedMoves = matchedPgnGame?.moves || [];
+  const playedMoves = useMemo(() => matchedPgnGame?.moves || [], [matchedPgnGame]);
   playedMovesRef.current = playedMoves;
   const effectiveHistoryIndex = useMemo(() => {
     if (!matchedPgnGame) return null;
@@ -828,14 +1052,14 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     autoTagAbortRef.current = controller;
     setAutoTagging(true);
 
-    const MAX_AUTO_TAG_POSITIONS = 40;
-    const MAX_CONSECUTIVE_MISSES = 6;
+    const MAX_AUTO_TAG_UNCACHED = 15;
+    const MAX_CONSECUTIVE_MISSES = 5;
 
     void (async () => {
       let misses = 0;
-      const limit = Math.min(positions.length, MAX_AUTO_TAG_POSITIONS);
+      let checked = 0;
 
-      for (let i = 0; i < limit; i++) {
+      for (let i = 0; i < positions.length && checked < MAX_AUTO_TAG_UNCACHED; i++) {
         if (controller.signal.aborted) return;
         const { plyPos, fen } = positions[i];
         const existing = evalCacheRef.current.get(gameId)?.get(plyPos);
@@ -844,6 +1068,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           continue;
         }
 
+        checked += 1;
         const res = await fetchLichessCloudEval(fen, { signal: controller.signal });
         if (controller.signal.aborted) return;
 
@@ -879,7 +1104,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         autoTagAbortRef.current = null;
       }
     };
-  }, [focusedGame?.id, matchedPgnGame?.startFen, playedMoves.length, recordPositionEval]);
+  }, [focusedGame?.id, matchedPgnGame?.startFen, playedMoves, recordPositionEval]);
 
   const baseLiveFen = useMemo(() => {
     if (!focusedGame) return '';
@@ -963,6 +1188,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             cursor: nextMoves.length - 1,
           });
         }
+        playMoveSound(move.san, nextMove.fen);
         return true;
       } catch {
         return false;
@@ -997,6 +1223,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           moves: built,
           cursor: 0,
         });
+        playMoveSound(built[0].san, built[0].fen);
       } catch {
         // Ignore invalid PV lines gracefully
       }
@@ -1128,12 +1355,81 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     };
   }, [engineEnabled, focusedGame?.id, displayedFen]);
 
-  // Keep latest live move scrolled into view when following live play
+  // Play sound only when a NEW live move arrives on the focused board (skip initial load / duplicate polls)
+  useEffect(() => {
+    if (!focusedGame) {
+      prevLiveMoveRef.current = null;
+      return;
+    }
+
+    const gameId = focusedGame.id;
+    const lastMove = focusedGame.lastMove || '';
+    const fen = focusedGame.fen || '';
+    const moveCount = playedMoves.length;
+    const latestPgnMove = moveCount > 0 ? playedMoves[moveCount - 1] : null;
+    const prev = prevLiveMoveRef.current;
+
+    if (!prev || prev.gameId !== gameId) {
+      prevLiveMoveRef.current = {
+        gameId,
+        lastMove,
+        moveCount,
+        fen,
+        playedLastMove: lastMove,
+      };
+      return;
+    }
+
+    const pgnAdvanced = moveCount > prev.moveCount && prev.moveCount > 0;
+    const liveFenChanged = Boolean(lastMove && lastMove !== prev.lastMove && fen !== prev.fen);
+    const notAlreadyPlayed = lastMove !== prev.playedLastMove;
+
+    let nextPlayedLastMove = prev.playedLastMove;
+    if (!activeVariation && !isViewingHistory) {
+      if (pgnAdvanced && latestPgnMove && (latestPgnMove.uci.slice(0, 4) !== prev.playedLastMove.slice(0, 4) || notAlreadyPlayed)) {
+        playMoveSound(latestPgnMove.san, latestPgnMove.fen);
+        nextPlayedLastMove = lastMove || latestPgnMove.uci;
+      } else if (liveFenChanged && notAlreadyPlayed) {
+        playMoveSound(
+          latestPgnMove && latestPgnMove.uci.slice(0, 4) === lastMove.slice(0, 4)
+            ? latestPgnMove.san
+            : undefined,
+          fen
+        );
+        nextPlayedLastMove = lastMove;
+      }
+    }
+
+    prevLiveMoveRef.current = {
+      gameId,
+      lastMove,
+      moveCount,
+      fen,
+      playedLastMove: nextPlayedLastMove,
+    };
+  }, [focusedGame?.id, focusedGame?.lastMove, focusedGame?.fen, playedMoves, activeVariation, isViewingHistory]);
+
+  // Keep latest live move scrolled inside the Moves container ONLY (never scroll the page window!)
   useEffect(() => {
     if (!isViewingHistory && playedMoves.length > 0) {
-      moveListEndRef.current?.scrollIntoView({ block: 'nearest' });
+      const el = moveListContainerRef.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
     }
   }, [playedMoves.length, isViewingHistory, focusedGame?.id]);
+
+  // Material advantage & captured pieces for both player strips
+  const material = useMemo(() => {
+    if (!displayedFen) {
+      return { capturedByWhite: [], capturedByBlack: [], whiteAdvantage: 0 };
+    }
+    try {
+      return computeCapturedAndMaterial(normalizeFen(displayedFen));
+    } catch {
+      return { capturedByWhite: [], capturedByBlack: [], whiteAdvantage: 0 };
+    }
+  }, [displayedFen]);
 
   // Effective eval bar score: live engine PV1 when ON, quick material when OFF
   const evalDisplay = useMemo(() => {
@@ -1212,6 +1508,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     }
 
     if (ok) {
+      setCopyError(false);
       setCopiedPgn(true);
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
@@ -1220,22 +1517,53 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         setCopiedPgn(false);
         copyTimerRef.current = null;
       }, 1800);
+    } else {
+      setCopiedPgn(false);
+      setCopyError(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyError(false);
+        copyTimerRef.current = null;
+      }, 2400);
     }
   }, [matchedPgnGame?.rawPgn]);
 
+  const handleToggleSound = useCallback(() => {
+    const next = !soundEnabled;
+    soundEngine.enabled = next;
+    setSoundEnabled(next);
+  }, [soundEnabled]);
+
   const handleShortcutPrev = useCallback(() => {
     if (activeVariation) {
+      const nextCursor = Math.max(-1, activeVariation.cursor - 1);
+      if (nextCursor !== activeVariation.cursor) {
+        const mv = nextCursor >= 0 ? activeVariation.moves[nextCursor] : null;
+        playMoveSound(mv?.san, mv?.fen);
+      }
       setVariation((prev) =>
         prev ? { ...prev, cursor: Math.max(-1, prev.cursor - 1) } : null
       );
       return;
     }
     if (playedMoves.length === 0) return;
-    setHistoryCursor(Math.max(-1, (effectiveHistoryIndex ?? 0) - 1));
-  }, [activeVariation, playedMoves.length, effectiveHistoryIndex]);
+    const prevIdx = Math.max(-1, (effectiveHistoryIndex ?? 0) - 1);
+    if (prevIdx !== effectiveHistoryIndex) {
+      const mv = prevIdx >= 0 ? playedMoves[prevIdx] : null;
+      playMoveSound(mv?.san, mv?.fen);
+    }
+    setHistoryCursor(prevIdx);
+  }, [activeVariation, playedMoves, effectiveHistoryIndex]);
 
   const handleShortcutNext = useCallback(() => {
     if (activeVariation) {
+      const nextCursor = Math.min(activeVariation.moves.length - 1, activeVariation.cursor + 1);
+      if (nextCursor !== activeVariation.cursor) {
+        const mv = activeVariation.moves[nextCursor];
+        playMoveSound(mv?.san, mv?.fen);
+      }
       setVariation((prev) =>
         prev
           ? { ...prev, cursor: Math.min(prev.moves.length - 1, prev.cursor + 1) }
@@ -1245,27 +1573,42 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     }
     if (playedMoves.length === 0) return;
     const next = (effectiveHistoryIndex ?? -1) + 1;
+    const clamped = Math.min(playedMoves.length - 1, next);
+    if (clamped !== effectiveHistoryIndex && playedMoves[clamped]) {
+      playMoveSound(playedMoves[clamped].san, playedMoves[clamped].fen);
+    }
     setHistoryCursor(next >= playedMoves.length - 1 ? null : next);
-  }, [activeVariation, playedMoves.length, effectiveHistoryIndex]);
+  }, [activeVariation, playedMoves, effectiveHistoryIndex]);
 
   const handleShortcutStart = useCallback(() => {
     if (activeVariation) {
+      if (activeVariation.cursor !== -1) playMoveSound();
       setVariation((prev) => (prev ? { ...prev, cursor: -1 } : null));
       return;
     }
     if (playedMoves.length === 0) return;
+    if (effectiveHistoryIndex !== -1) playMoveSound();
     setHistoryCursor(-1);
-  }, [activeVariation, playedMoves.length]);
+  }, [activeVariation, playedMoves.length, effectiveHistoryIndex]);
 
   const handleShortcutEnd = useCallback(() => {
     if (activeVariation) {
+      const last = activeVariation.moves.length - 1;
+      if (activeVariation.cursor !== last && last >= 0) {
+        const mv = activeVariation.moves[last];
+        playMoveSound(mv?.san, mv?.fen);
+      }
       setVariation((prev) =>
         prev ? { ...prev, cursor: prev.moves.length - 1 } : null
       );
       return;
     }
+    if (playedMoves.length > 0 && isViewingHistory) {
+      const mv = playedMoves[playedMoves.length - 1];
+      playMoveSound(mv?.san, mv?.fen);
+    }
     setHistoryCursor(null);
-  }, [activeVariation]);
+  }, [activeVariation, playedMoves, isViewingHistory]);
 
   const handleShortcutToggleEngine = useCallback(() => {
     setEngineEnabled((v) => !v);
@@ -1332,21 +1675,32 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   const staleBanner = (staleError || isOffline) && roundDetail ? (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-2 bg-amber-900/25 border border-amber-500/35 rounded-xl px-3.5 py-2 text-xs text-amber-200"
+      className="flex flex-wrap items-center justify-between gap-2 border rounded-xl px-3.5 py-2 text-xs"
+      style={{
+        backgroundColor: 'var(--warn-soft)',
+        borderColor: 'var(--warn)',
+        color: 'var(--text)',
+      }}
     >
       <div className="flex items-center gap-2 min-w-0">
         {isOffline ? (
-          <WifiOff className="w-4 h-4 shrink-0 text-amber-300" />
+          <WifiOff className="w-4 h-4 shrink-0" style={{ color: 'var(--warn)' }} />
         ) : (
-          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+          <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: 'var(--warn)' }} />
         )}
         <span className="truncate">
           Showing last received positions. {getErrorHint(staleError, isOffline)}
         </span>
       </div>
       <button
+        type="button"
         onClick={manualRefreshRound}
-        className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 font-semibold text-amber-100 shrink-0 cursor-pointer flex items-center gap-1"
+        className="px-2.5 py-1 rounded-lg border font-semibold shrink-0 cursor-pointer flex items-center gap-1"
+        style={{
+          backgroundColor: 'var(--surface)',
+          borderColor: 'var(--warn)',
+          color: 'var(--warn)',
+        }}
       >
         <RefreshCw className="w-3 h-3" />
         Retry
@@ -1361,7 +1715,9 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     const isLive = focusedGame.status === '*';
     const turn = getFenTurn(focusedGame.fen);
     const inVariation = activeVariation !== null;
-    const liveAdvanced = inVariation && activeVariation.baseFen !== baseLiveFen;
+    const blackAdv = material.whiteAdvantage < 0 ? Math.abs(material.whiteAdvantage) : 0;
+    const whiteAdv = material.whiteAdvantage > 0 ? material.whiteAdvantage : 0;
+    const metaParts = [selected.round.name, selected.tour.info?.tc, selected.tour.info?.location].filter(Boolean);
 
     // Pair played moves into [moveNumber, whiteMove?, blackMove?] rows for crisp display
     const moveRows: Array<{
@@ -1384,225 +1740,140 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     }
 
     return (
-      <div className="w-full min-w-0 max-w-[1240px] mx-auto px-4 py-4 flex flex-col gap-4">
-        {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 border border-white/10 rounded-xl px-4 py-2.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              onClick={() => setFocusedGameId(null)}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white shrink-0 cursor-pointer"
-            >
-              ← Round
-            </button>
-            <span className="text-xs font-bold text-white truncate">{selected.tour.name}</span>
-            {isLive && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-300 shrink-0">
-                ● LIVE
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={!matchedPgnGame}
-              onClick={() => void handleCopyPgn()}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 border border-white/10 text-[11px] font-semibold text-slate-200 flex items-center gap-1 cursor-pointer transition"
-              title="Copy game PGN to clipboard"
-            >
-              {copiedPgn ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="text-emerald-300">Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  Copy PGN
-                </>
-              )}
-            </button>
-            {onOpenPgn && (
-              <button
-                type="button"
-                disabled={!matchedPgnGame}
-                onClick={() => matchedPgnGame && onOpenPgn(matchedPgnGame.rawPgn)}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 disabled:opacity-35 border border-emerald-500/40 text-[11px] font-semibold text-emerald-200 flex items-center gap-1 cursor-pointer transition"
-                title="Open this game in full Review / Analysis"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                Review Game
-              </button>
-            )}
-            <button
-              onClick={() => setShowEvalBar((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition ${
-                showEvalBar
-                  ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40'
-                  : 'bg-slate-800 text-slate-300 border-white/10 hover:text-white'
-              }`}
-              title="Toggle evaluation bar"
-            >
-              Eval
-            </button>
-            <button
-              disabled={idx <= 0}
-              onClick={() => idx > 0 && setFocusedGameId(games[idx - 1].id)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white cursor-pointer"
-              title="Previous board"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="text-[11px] font-mono text-slate-300">
-              Board {idx + 1}/{games.length}
-            </span>
-            <button
-              disabled={idx < 0 || idx >= games.length - 1}
-              onClick={() => idx >= 0 && idx < games.length - 1 && setFocusedGameId(games[idx + 1].id)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white cursor-pointer"
-              title="Next board"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
+      <div className="w-full min-w-0 max-w-[1360px] mx-auto px-3 sm:px-4 py-2 flex flex-col gap-2.5 overflow-x-clip">
         {staleBanner}
 
-        {/* Independent local variation banner */}
-        {inVariation && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-900/25 border border-sky-500/40 rounded-xl px-3.5 py-2 text-xs text-sky-100">
-            <div className="flex items-center gap-2 min-w-0">
-              <GitBranch className="w-4 h-4 text-sky-300 shrink-0" />
-              <span className="font-semibold">Local variation</span>
-              <span className="text-sky-300/90 text-[11px] truncate">
-                {liveAdvanced
-                  ? 'Live game updated — your analysis branch is preserved.'
-                  : 'Exploring locally. Moves are never sent to the broadcast.'}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                disabled={activeVariation.cursor < 0}
-                onClick={() =>
-                  setVariation((prev) =>
-                    prev ? { ...prev, cursor: Math.max(-1, prev.cursor - 1) } : null
-                  )
-                }
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white cursor-pointer"
-                title="Previous variation move"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                disabled={activeVariation.cursor >= activeVariation.moves.length - 1}
-                onClick={() =>
-                  setVariation((prev) =>
-                    prev
-                      ? { ...prev, cursor: Math.min(prev.moves.length - 1, prev.cursor + 1) }
-                      : null
-                  )
-                }
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white cursor-pointer"
-                title="Next variation move"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setVariation(null)}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                Return to live
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Live Board + Right-Side Info Panel (Lichess-style, stable board width) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-8 flex justify-center">
-            <div className="w-full max-w-[648px] flex flex-col gap-2">
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/80 border border-white/10 text-xs mr-7 sm:mr-8">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {b?.title && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-extrabold text-[10px] shrink-0">
-                      {b.title}
-                    </span>
+        {/* Board-first layout: flexible big desktop board, compact right panel, zero bloat */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start min-w-0 w-full">
+          <div className="lg:col-span-7 xl:col-span-8 flex justify-center min-w-0 w-full">
+            <div className="w-full max-w-[min(740px,calc(100dvh-165px))] grid grid-cols-[minmax(0,1fr)_28px] sm:grid-cols-[minmax(0,1fr)_32px] gap-x-2 gap-y-1.5 min-w-0">
+              {/* Top player strip (Black) — exact pixel width of board */}
+              <div className="col-start-1 row-start-1 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-xs min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {b?.title && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-extrabold text-[10px] shrink-0">
+                        {b.title}
+                      </span>
+                    )}
+                    <span className="font-bold text-[var(--text)] truncate">{b?.name || 'Black'}</span>
+                    {b?.rating ? (
+                      <span className="text-[var(--muted)] font-mono text-[11px] shrink-0">{b.rating}</span>
+                    ) : null}
+                    {b?.fed ? (
+                      <span className="hidden sm:inline px-1 py-0.5 rounded bg-[var(--surface-inset)] border border-[var(--line)] text-[var(--muted)] font-mono text-[9px] shrink-0">
+                        {b.fed}
+                      </span>
+                    ) : null}
+                  </div>
+                  {(material.capturedByBlack.length > 0 || blackAdv > 0) && (
+                    <div className="flex items-center gap-1 shrink-0 pl-1">
+                      <div className="hidden sm:flex items-center -space-x-1">
+                        {material.capturedByBlack.map((piece, i) => (
+                          <div key={`cb-${piece}-${i}`} className="w-3.5 h-3.5 opacity-90">
+                            <ChessPiece type={piece} color="w" theme="cburnett" className="w-full h-full" />
+                          </div>
+                        ))}
+                      </div>
+                      {blackAdv > 0 && (
+                        <span className="px-1.5 py-0 rounded bg-[var(--surface-raised)] border border-[var(--line)] text-[10px] font-mono font-bold text-[var(--text)] tabular-nums">
+                          +{blackAdv}
+                        </span>
+                      )}
+                    </div>
                   )}
-                  <span className="font-bold text-white truncate">{b?.name || 'Black'}</span>
-                  {b?.rating ? <span className="text-slate-400 font-mono shrink-0">{b.rating}</span> : null}
-                  {b?.fed ? (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px] shrink-0">
-                      {b.fed}
-                    </span>
-                  ) : null}
                 </div>
                 <ClockDisplay
                   baseClockCs={b?.clock}
                   fetchedAt={fetchedAt}
                   isRunning={isLive && turn === 'b'}
-                  className={`font-mono text-sm px-2 py-0.5 rounded font-bold shrink-0 ${
-                    isLive && turn === 'b' ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-300'
+                  className={`font-mono text-sm px-2 py-0.5 rounded-md font-bold shrink-0 tabular-nums border ${
+                    isLive && turn === 'b'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-[var(--surface-inset)] text-[var(--muted)] border-transparent'
                   }`}
                 />
               </div>
 
-              {/* Reserved EvalBar slot keeps board width identical whether EvalBar is shown or hidden */}
-              <div className="flex items-stretch gap-2 w-full">
-                <div className="flex-1 min-w-0 aspect-square">
-                  <ChessBoard
-                    fen={displayedFen}
-                    orientation="w"
-                    theme="classic"
-                    pieceTheme="cburnett"
-                    interactive={true}
-                    allowedColor="both"
-                    lastMove={displayedLastMove}
-                    bestMoveArrow={bestMoveArrow}
-                    moveBadge={currentBoardMoveBadge}
-                    gameResult={
-                      !inVariation &&
-                      !isViewingHistory &&
-                      (focusedGame.status === '1-0' ||
-                        focusedGame.status === '0-1' ||
-                        focusedGame.status === '1/2-1/2')
-                        ? { result: focusedGame.status, reason: focusedGame.status }
-                        : null
-                    }
-                    onMove={handleBoardMove}
-                  />
-                </div>
-                <div
-                  className={`w-5 sm:w-6 shrink-0 flex transition-opacity ${
-                    showEvalBar ? 'opacity-100' : 'opacity-0 pointer-events-none'
-                  }`}
-                  aria-hidden={!showEvalBar}
-                >
+              {/* ChessBoard in col 1, reserved EvalBar in col 2 (exact height match, zero shift) */}
+              <div className="col-start-1 row-start-2 min-w-0 aspect-square">
+                <ChessBoard
+                  fen={displayedFen}
+                  orientation="w"
+                  theme="classic"
+                  pieceTheme="cburnett"
+                  interactive={true}
+                  allowedColor="both"
+                  lastMove={displayedLastMove}
+                  bestMoveArrow={bestMoveArrow}
+                  moveBadge={currentBoardMoveBadge}
+                  gameResult={
+                    !inVariation &&
+                    !isViewingHistory &&
+                    (focusedGame.status === '1-0' ||
+                      focusedGame.status === '0-1' ||
+                      focusedGame.status === '1/2-1/2')
+                      ? { result: focusedGame.status, reason: focusedGame.status }
+                      : null
+                  }
+                  onMove={handleBoardMove}
+                />
+              </div>
+              <div
+                className={`col-start-2 row-start-2 w-full flex transition-opacity duration-200 ${
+                  engineEnabled ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+                aria-hidden={!engineEnabled}
+              >
+                {engineEnabled && (
                   <EvalBar scoreCp={evalDisplay.cp} scoreMate={evalDisplay.mate} orientation="w" />
-                </div>
+                )}
               </div>
 
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/80 border border-white/10 text-xs mr-7 sm:mr-8">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  {w?.title && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-extrabold text-[10px] shrink-0">
-                      {w.title}
-                    </span>
+              {/* Bottom player strip (White) — exact pixel width of board */}
+              <div className="col-start-1 row-start-3 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-xs min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {w?.title && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-extrabold text-[10px] shrink-0">
+                        {w.title}
+                      </span>
+                    )}
+                    <span className="font-bold text-[var(--text)] truncate">{w?.name || 'White'}</span>
+                    {w?.rating ? (
+                      <span className="text-[var(--muted)] font-mono text-[11px] shrink-0">{w.rating}</span>
+                    ) : null}
+                    {w?.fed ? (
+                      <span className="hidden sm:inline px-1 py-0.5 rounded bg-[var(--surface-inset)] border border-[var(--line)] text-[var(--muted)] font-mono text-[9px] shrink-0">
+                        {w.fed}
+                      </span>
+                    ) : null}
+                  </div>
+                  {(material.capturedByWhite.length > 0 || whiteAdv > 0) && (
+                    <div className="flex items-center gap-1 shrink-0 pl-1">
+                      <div className="hidden sm:flex items-center -space-x-1 px-1 py-0.5 rounded bg-white/10">
+                        {material.capturedByWhite.map((piece, i) => (
+                          <div key={`cw-${piece}-${i}`} className="w-3.5 h-3.5">
+                            <ChessPiece type={piece} color="b" theme="cburnett" className="w-full h-full" />
+                          </div>
+                        ))}
+                      </div>
+                      {whiteAdv > 0 && (
+                        <span className="px-1.5 py-0 rounded bg-[var(--surface-raised)] border border-[var(--line)] text-[10px] font-mono font-bold text-[var(--text)] tabular-nums">
+                          +{whiteAdv}
+                        </span>
+                      )}
+                    </div>
                   )}
-                  <span className="font-bold text-white truncate">{w?.name || 'White'}</span>
-                  {w?.rating ? <span className="text-slate-400 font-mono shrink-0">{w.rating}</span> : null}
-                  {w?.fed ? (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px] shrink-0">
-                      {w.fed}
-                    </span>
-                  ) : null}
                 </div>
                 <ClockDisplay
                   baseClockCs={w?.clock}
                   fetchedAt={fetchedAt}
                   isRunning={isLive && turn === 'w'}
-                  className={`font-mono text-sm px-2 py-0.5 rounded font-bold shrink-0 ${
-                    isLive && turn === 'w' ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-300'
+                  className={`font-mono text-sm px-2 py-0.5 rounded-md font-bold shrink-0 tabular-nums border ${
+                    isLive && turn === 'w'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-[var(--surface-inset)] text-[var(--muted)] border-transparent'
                   }`}
                 />
               </div>
@@ -1610,22 +1881,99 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           </div>
 
           {/* Right-Side Info Panel */}
-          <div className="lg:col-span-4 flex flex-col gap-3">
-            {/* Evaluation & Engine Control Card */}
-            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-4 flex flex-col gap-2.5 text-xs">
+          <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-2.5 min-w-0">
+            {/* Minimal inline navigation & quick actions */}
+            <div className="flex items-center justify-between gap-1.5 px-1">
+              <button
+                type="button"
+                onClick={() => setFocusedGameId(null)}
+                className="fw-compact-btn h-8 px-2.5 rounded-lg bg-[var(--surface)] hover:bg-[var(--surface-raised)] border border-[var(--line)] text-xs font-semibold text-[var(--text)] shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                ← Round
+              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={idx <= 0}
+                  onClick={() => idx > 0 && setFocusedGameId(games[idx - 1].id)}
+                  className="fw-compact-btn w-7 h-7 flex items-center justify-center rounded-md bg-[var(--surface)] hover:bg-[var(--surface-raised)] disabled:opacity-35 text-[var(--text)] border border-[var(--line)] cursor-pointer"
+                  title="Previous board"
+                  aria-label="Previous board"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[11px] font-mono text-[var(--muted)] whitespace-nowrap px-0.5 tabular-nums">
+                  {idx + 1}/{games.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={idx < 0 || idx >= games.length - 1}
+                  onClick={() => idx >= 0 && idx < games.length - 1 && setFocusedGameId(games[idx + 1].id)}
+                  className="fw-compact-btn w-7 h-7 flex items-center justify-center rounded-md bg-[var(--surface)] hover:bg-[var(--surface-raised)] disabled:opacity-35 text-[var(--text)] border border-[var(--line)] cursor-pointer"
+                  title="Next board"
+                  aria-label="Next board"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleSound}
+                  className={`fw-compact-btn w-8 h-8 flex items-center justify-center rounded-lg border cursor-pointer transition ${
+                    soundEnabled
+                      ? 'bg-[var(--surface)] text-[var(--accent)] border-[var(--line)] hover:bg-[var(--surface-raised)]'
+                      : 'bg-[var(--surface)] text-[var(--muted)] border-[var(--line)] opacity-65 hover:opacity-100'
+                  }`}
+                  title={soundEnabled ? 'Mute board sounds' : 'Unmute board sounds'}
+                  aria-label={soundEnabled ? 'Mute board sounds' : 'Unmute board sounds'}
+                >
+                  {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  disabled={!matchedPgnGame}
+                  onClick={() => void handleCopyPgn()}
+                  className="fw-compact-btn w-8 h-8 flex items-center justify-center rounded-lg bg-[var(--surface)] hover:bg-[var(--surface-raised)] disabled:opacity-35 border border-[var(--line)] text-[var(--text)] cursor-pointer transition"
+                  title={copyError ? 'Copy PGN failed' : copiedPgn ? 'Copied PGN!' : 'Copy game PGN'}
+                  aria-label={copyError ? 'Copy PGN failed' : copiedPgn ? 'PGN copied' : 'Copy game PGN'}
+                >
+                  {copiedPgn ? (
+                    <Check className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                  ) : copyError ? (
+                    <AlertTriangle className="w-3.5 h-3.5" style={{ color: 'var(--danger)' }} />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[var(--muted)]" />
+                  )}
+                </button>
+                {onOpenPgn && (
+                  <button
+                    type="button"
+                    disabled={!matchedPgnGame}
+                    onClick={() => matchedPgnGame && onOpenPgn(matchedPgnGame.rawPgn)}
+                    className="fw-compact-btn h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] hover:brightness-110 disabled:opacity-35 border border-[var(--accent)] text-[11px] font-semibold text-[var(--accent)] flex items-center gap-1 cursor-pointer transition whitespace-nowrap"
+                    title="Open in full Review / Analysis"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Review
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 1. Evaluation & Engine Control Card */}
+            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 flex flex-col gap-2 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Cpu className={`w-4 h-4 shrink-0 ${engineEnabled ? 'text-emerald-400' : 'text-slate-400'}`} />
-                  <span className="font-bold text-white truncate">
-                    {inVariation ? 'Variation Evaluation' : 'Evaluation'}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Cpu className={`w-4 h-4 shrink-0 ${engineEnabled ? 'text-emerald-400' : 'text-[var(--muted)]'}`} />
+                  <span className="font-bold text-[var(--text)] truncate">
+                    {inVariation ? 'Variation Eval' : 'Evaluation'}
                   </span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
                   {engineEnabled && evalDisplay.depth !== null && evalDisplay.depth > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-[var(--surface-inset)] border border-[var(--line)] text-[var(--muted)] font-mono text-[10px] shrink-0">
                       d{evalDisplay.depth}
                     </span>
                   )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
                   <span className="font-mono text-sm font-extrabold text-emerald-400 tabular-nums">
                     {formatEvalScore(evalDisplay.cp, evalDisplay.mate)}
                   </span>
@@ -1653,11 +2001,11 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                 </div>
               </div>
 
-              {/* Engine MultiPV Top 3 Candidate Lines */}
+              {/* Engine MultiPV Top 3 Candidate Lines (reserved min-height prevents CLS) */}
               {engineEnabled && (
-                <div className="border-t border-white/10 pt-2 flex flex-col gap-1.5">
+                <div className="border-t border-[var(--line)] pt-2 flex flex-col gap-1 min-h-[82px]">
                   {engineLoading && engineLines.length === 0 ? (
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400 py-1">
+                    <div className="flex items-center gap-2 text-[11px] text-[var(--muted)] py-1">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />
                       <span>Analyzing position…</span>
                     </div>
@@ -1672,13 +2020,13 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           key={line.multipv}
                           type="button"
                           onClick={() => handleJumpToEngineLine(line)}
-                          className="w-full text-left px-2 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-white/5 hover:border-emerald-500/40 flex items-baseline gap-2 cursor-pointer transition"
-                          title="Click to explore this engine line locally"
+                          className="w-full text-left px-2 py-1 rounded-lg bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)] border border-transparent hover:border-emerald-500/40 flex items-baseline gap-2 cursor-pointer transition"
+                          title="Click to explore this line locally"
                         >
                           <span className="font-mono font-bold text-emerald-400 text-[11px] shrink-0 w-10 tabular-nums">
                             {scoreText}
                           </span>
-                          <span className="font-mono text-[11px] text-slate-200 truncate flex-1">
+                          <span className="font-mono text-[11px] text-[var(--text)] truncate flex-1">
                             {moveText}
                           </span>
                         </button>
@@ -1687,22 +2035,113 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   ) : engineError ? (
                     <div className="text-[11px] text-amber-300/90 py-0.5">{engineError}</div>
                   ) : (
-                    <div className="text-[11px] text-slate-400 py-0.5">No candidate lines.</div>
+                    <div className="text-[11px] text-[var(--muted)] py-0.5">No candidate lines.</div>
                   )}
                 </div>
               )}
+            </div>
 
-              {/* Local variation moves */}
+            {/* 2. Moves Card with inner-container scroll & crisp Live return button */}
+            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--line)]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-bold text-[var(--text)]">Moves ({playedMoves.length})</span>
+                  {autoTagging && (
+                    <Loader2
+                      className="w-3 h-3 animate-spin text-emerald-400 shrink-0"
+                      aria-label="Auto-tagging moves"
+                    />
+                  )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={playedMoves.length === 0 || (!inVariation && effectiveHistoryIndex === -1)}
+                    onClick={() => {
+                      if (inVariation || effectiveHistoryIndex !== -1) playMoveSound();
+                      setVariation(null);
+                      setHistoryCursor(-1);
+                    }}
+                    className="p-1 rounded-md bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)] border border-[var(--line)] disabled:opacity-35 text-[var(--text)] cursor-pointer"
+                    title="Start position"
+                    aria-label="Go to start position"
+                  >
+                    <ChevronsLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      inVariation
+                        ? activeVariation.cursor < 0
+                        : playedMoves.length === 0 ||
+                          effectiveHistoryIndex === null ||
+                          effectiveHistoryIndex < 0
+                    }
+                    onClick={handleShortcutPrev}
+                    className="p-1 rounded-md bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)] border border-[var(--line)] disabled:opacity-35 text-[var(--text)] cursor-pointer"
+                    title="Previous move"
+                    aria-label="Previous move"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      inVariation
+                        ? activeVariation.cursor >= activeVariation.moves.length - 1
+                        : playedMoves.length === 0 ||
+                          effectiveHistoryIndex === null ||
+                          effectiveHistoryIndex >= playedMoves.length - 1
+                    }
+                    onClick={handleShortcutNext}
+                    className="p-1 rounded-md bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)] border border-[var(--line)] disabled:opacity-35 text-[var(--text)] cursor-pointer"
+                    title="Next move"
+                    aria-label="Next move"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isViewingHistory && !inVariation}
+                    onClick={() => {
+                      if (playedMoves.length > 0) {
+                        const latest = playedMoves[playedMoves.length - 1];
+                        playMoveSound(latest.san, latest.fen);
+                      }
+                      setVariation(null);
+                      setHistoryCursor(null);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer flex items-center gap-0.5 transition border ${
+                      inVariation
+                        ? 'bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 border-sky-400/50 shadow-sm'
+                        : isViewingHistory
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/60 shadow-sm'
+                          : 'bg-[var(--surface-inset)] text-[var(--muted)] border-[var(--line)] opacity-45 cursor-default'
+                    }`}
+                    title="Return to live position"
+                  >
+                    <ChevronsRight className="w-3 h-3" />
+                    Live
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact inline variation line chips (replaces bulky banner!) */}
               {inVariation && activeVariation.moves.length > 0 && (
-                <div className="border-t border-white/10 pt-2 flex flex-wrap gap-1">
+                <div className="flex items-center gap-1 flex-wrap bg-sky-500/10 border border-sky-500/25 rounded-lg px-2 py-1">
+                  <GitBranch className="w-3 h-3 text-sky-300 shrink-0" />
                   {activeVariation.moves.map((m, i) => (
                     <button
                       key={`${i}-${m.san}`}
-                      onClick={() => setVariation((prev) => (prev ? { ...prev, cursor: i } : null))}
-                      className={`px-1.5 py-0.5 rounded font-mono text-[11px] cursor-pointer ${
+                      type="button"
+                      onClick={() => {
+                        playMoveSound(m.san, m.fen);
+                        setVariation((prev) => (prev ? { ...prev, cursor: i } : null));
+                      }}
+                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] cursor-pointer transition ${
                         i === activeVariation.cursor
-                          ? 'bg-sky-500/30 text-sky-100 font-bold'
-                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          ? 'bg-sky-500/35 text-sky-100 font-bold'
+                          : 'text-sky-200/80 hover:bg-sky-500/20'
                       }`}
                     >
                       {m.san}
@@ -1711,120 +2150,27 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                 </div>
               )}
 
-              <div className="border-t border-white/10 pt-2.5 flex flex-col gap-1 text-[11px] text-slate-300">
-                <div className="font-semibold text-white">{selected.round.name}</div>
-                {selected.tour.info?.format && <div>Format: {selected.tour.info.format}</div>}
-                {selected.tour.info?.tc && <div>Time control: {selected.tour.info.tc}</div>}
-                {selected.tour.info?.location && <div>Location: {selected.tour.info.location}</div>}
-              </div>
-              <div className="border-t border-white/10 pt-2.5 flex flex-col gap-1.5 text-[11px]">
-                <div className="text-slate-400">
-                  White: <strong className="text-white">{w?.name}</strong>
-                  {w?.team ? ` · ${w.team}` : ''}
-                </div>
-                <div className="text-slate-400">
-                  Black: <strong className="text-white">{b?.name}</strong>
-                  {b?.team ? ` · ${b.team}` : ''}
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500 pt-1">
-                Tip: drag or click pieces on the board to explore your own local lines.
-              </p>
-            </div>
-
-            {/* Played Moves List with Prev/Next/Live navigation */}
-            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs font-bold text-white">Moves ({playedMoves.length})</span>
-                  {autoTagging && (
-                    <span
-                      className="inline-flex items-center gap-1 text-[10px] text-emerald-400/90 font-medium"
-                      title="Auto-tagging played moves via Lichess Cloud Eval"
-                    >
-                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                      Auto-tagging
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={playedMoves.length === 0 || effectiveHistoryIndex === -1}
-                    onClick={() => {
-                      setVariation(null);
-                      setHistoryCursor(-1);
-                    }}
-                    className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white cursor-pointer"
-                    title="Start position"
-                  >
-                    <ChevronsLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      playedMoves.length === 0 ||
-                      effectiveHistoryIndex === null ||
-                      effectiveHistoryIndex < 0
-                    }
-                    onClick={() => {
-                      setVariation(null);
-                      setHistoryCursor(Math.max(-1, (effectiveHistoryIndex ?? 0) - 1));
-                    }}
-                    className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white cursor-pointer"
-                    title="Previous move"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      playedMoves.length === 0 ||
-                      effectiveHistoryIndex === null ||
-                      effectiveHistoryIndex >= playedMoves.length - 1
-                    }
-                    onClick={() => {
-                      setVariation(null);
-                      const next = (effectiveHistoryIndex ?? -1) + 1;
-                      setHistoryCursor(next >= playedMoves.length - 1 ? null : next);
-                    }}
-                    className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-white cursor-pointer"
-                    title="Next move"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!isViewingHistory && !inVariation}
-                    onClick={() => {
-                      setVariation(null);
-                      setHistoryCursor(null);
-                    }}
-                    className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-[10px] font-bold text-white cursor-pointer flex items-center gap-0.5"
-                    title="Jump to latest live move"
-                  >
-                    <ChevronsRight className="w-3 h-3" />
-                    Live
-                  </button>
-                </div>
-              </div>
-
               {moveRows.length === 0 ? (
-                <div className="text-[11px] text-slate-400 py-3 text-center">
-                  No move history published for this game yet.
+                <div className="min-h-[260px] flex items-center justify-center text-[11px] text-[var(--muted)] py-4 text-center">
+                  No move history published yet.
                 </div>
               ) : (
-                <div className="max-h-[210px] overflow-y-auto flex flex-col gap-0.5 pr-1">
+                <div
+                  ref={moveListContainerRef}
+                  className="min-h-[220px] max-h-[280px] overflow-y-auto flex flex-col gap-0.5 pr-1"
+                >
                   {moveRows.map((row) => (
                     <div
                       key={row.moveNumber}
                       className="grid grid-cols-[2rem_1fr_1fr] items-center text-xs font-mono"
                     >
-                      <span className="text-slate-500 text-[11px]">{row.moveNumber}.</span>
+                      <span className="text-[var(--subtle)] text-[11px]">{row.moveNumber}.</span>
                       {row.white ? (
                         <button
                           type="button"
+                          aria-current={!inVariation && effectiveHistoryIndex === row.white.index ? 'step' : undefined}
                           onClick={() => {
+                            playMoveSound(row.white!.move.san, row.white!.move.fen);
                             setVariation(null);
                             setHistoryCursor(
                               row.white!.index >= playedMoves.length - 1
@@ -1834,8 +2180,8 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           }}
                           className={`text-left px-2 py-0.5 rounded cursor-pointer transition flex items-center justify-between gap-1 ${
                             !inVariation && effectiveHistoryIndex === row.white.index
-                              ? 'bg-emerald-600/35 text-emerald-100 font-bold'
-                              : 'text-slate-200 hover:bg-slate-800'
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
+                              : 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
                           }`}
                         >
                           <span className="truncate">{row.white.move.san}</span>
@@ -1844,12 +2190,14 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           )}
                         </button>
                       ) : (
-                        <span className="px-2 py-0.5 text-slate-600">…</span>
+                        <span className="px-2 py-0.5 text-[var(--subtle)]">…</span>
                       )}
                       {row.black ? (
                         <button
                           type="button"
+                          aria-current={!inVariation && effectiveHistoryIndex === row.black.index ? 'step' : undefined}
                           onClick={() => {
+                            playMoveSound(row.black!.move.san, row.black!.move.fen);
                             setVariation(null);
                             setHistoryCursor(
                               row.black!.index >= playedMoves.length - 1
@@ -1859,8 +2207,8 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           }}
                           className={`text-left px-2 py-0.5 rounded cursor-pointer transition flex items-center justify-between gap-1 ${
                             !inVariation && effectiveHistoryIndex === row.black.index
-                              ? 'bg-emerald-600/35 text-emerald-100 font-bold'
-                              : 'text-slate-200 hover:bg-slate-800'
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
+                              : 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
                           }`}
                         >
                           <span className="truncate">{row.black.move.san}</span>
@@ -1873,66 +2221,57 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                       )}
                     </div>
                   ))}
-                  <div ref={moveListEndRef} />
                 </div>
               )}
             </div>
 
-            <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-3 flex flex-col gap-1.5 max-h-[340px] overflow-y-auto">
-              <div className="text-xs font-bold text-white px-1 pb-1 border-b border-white/10">
-                Round Boards ({games.length})
+            {/* 3. Compact event metadata line */}
+            {metaParts.length > 0 && (
+              <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl px-3 py-2 text-[11px] text-[var(--muted)] truncate">
+                {metaParts.join(' · ')}
               </div>
-              {games.map((g, i) => (
-                <button
-                  key={g.id}
-                  onClick={() => setFocusedGameId(g.id)}
-                  className={`w-full text-left px-2.5 py-2 rounded-lg text-[11px] flex items-center justify-between gap-2 cursor-pointer transition ${
-                    g.id === focusedGame.id
-                      ? 'bg-emerald-600/25 text-white border border-emerald-500/40'
-                      : 'hover:bg-slate-800/70 text-slate-300 border border-transparent'
-                  }`}
-                >
-                  <span className="truncate">
-                    <span className="text-slate-500 font-mono mr-1.5">{i + 1}.</span>
-                    {g.players[0]?.name} – {g.players[1]?.name}
-                  </span>
-                  <span
-                    className={`font-mono font-bold shrink-0 ${
-                      g.status === '*' ? 'text-red-300' : 'text-emerald-400'
-                    }`}
-                  >
-                    {g.status === '*' ? '●' : g.status}
-                  </span>
-                </button>
-              ))}
-            </div>
+            )}
           </div>
         </div>
 
         {/* Other Live Boards Strip at Bottom */}
-        <div className="flex flex-col gap-2 pt-2 border-t border-white/10">
-          <div className="text-xs font-bold text-slate-300">Other Boards ({games.length})</div>
-          <div className="fw-no-scrollbar flex gap-2.5 overflow-x-auto pb-2">
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--line)] min-w-0 w-full overflow-hidden">
+          <div className="text-xs font-bold text-[var(--muted)]">Other Boards ({games.length})</div>
+          <div className="fw-no-scrollbar flex gap-2.5 overflow-x-auto pb-2 min-w-0 w-full max-w-full">
             {games.map((g) => {
               const active = g.id === focusedGame.id;
               return (
                 <button
                   key={g.id}
+                  type="button"
                   onClick={() => setFocusedGameId(g.id)}
-                  className={`w-40 shrink-0 text-left rounded-xl p-2 border flex flex-col gap-1.5 cursor-pointer transition ${
+                  className="w-40 shrink-0 text-left rounded-xl p-2 border flex flex-col gap-1.5 cursor-pointer transition"
+                  style={
                     active
-                      ? 'bg-emerald-600/20 border-emerald-400'
-                      : 'bg-slate-900/80 border-white/10 hover:border-emerald-500/40'
-                  }`}
+                      ? { backgroundColor: 'var(--accent-soft)', borderColor: 'var(--accent)' }
+                      : { backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }
+                  }
                 >
-                  <div className="text-[10px] font-semibold text-white truncate">
+                  <div className="text-[10px] font-semibold truncate" style={{ color: 'var(--text)' }}>
                     {g.players[1]?.name}
                   </div>
                   <MiniBoard fen={g.fen} lastMove={g.lastMove} />
                   <div className="flex items-center justify-between gap-1 text-[10px]">
-                    <span className="font-semibold text-white truncate">{g.players[0]?.name}</span>
-                    <span className="font-mono text-emerald-300 shrink-0">
-                      {g.status === '*' ? '●' : g.status}
+                    <span className="font-semibold truncate" style={{ color: 'var(--text)' }}>
+                      {g.players[0]?.name}
+                    </span>
+                    <span
+                      className="font-mono shrink-0"
+                      style={{ color: g.status === '*' ? 'var(--danger)' : 'var(--accent)' }}
+                    >
+                      {g.status === '*' ? (
+                        <>
+                          <span aria-hidden="true">●</span>
+                          <span className="sr-only">Live</span>
+                        </>
+                      ) : (
+                        g.status
+                      )}
                     </span>
                   </div>
                 </button>
@@ -1950,18 +2289,26 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
 
     return (
       <div className="w-full min-w-0 max-w-[1240px] mx-auto px-4 py-5 flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/80 border border-white/10 rounded-2xl p-4">
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border rounded-2xl p-4"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
+        >
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-bold text-white truncate">{selected.tour.name}</h2>
+              <h1 className="text-lg font-bold truncate" style={{ color: 'var(--text)' }}>
+                {selected.tour.name}
+              </h1>
               {ongoing && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-300 flex items-center gap-1 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
+                  style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
                   LIVE
                 </span>
               )}
             </div>
-            <p className="text-xs text-emerald-400 mt-0.5">
+            <p className="text-xs mt-0.5 font-medium" style={{ color: 'var(--accent)' }}>
               {selected.round.name}
               {selected.tour.info?.tc ? ` · ${selected.tour.info.tc}` : ''}
               {selected.tour.info?.location ? ` · ${selected.tour.info.location}` : ''}
@@ -1969,13 +2316,20 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={manualRefreshRound}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                borderColor: 'var(--line)',
+                color: 'var(--text)',
+              }}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingRound ? 'animate-spin' : ''}`} />
               Refresh
             </button>
             <button
+              type="button"
               onClick={() => {
                 stopRoundPolling();
                 setSelected(null);
@@ -1984,14 +2338,24 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                 setRoundError(null);
                 setStaleError(null);
               }}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                borderColor: 'var(--line)',
+                color: 'var(--text)',
+              }}
             >
               ← All Tournaments
             </button>
           </div>
         </div>
 
-        <div className="flex w-full sm:w-auto sm:inline-flex bg-slate-900 p-1 rounded-xl border border-white/10 gap-1">
+        <div
+          role="tablist"
+          aria-label="Round view"
+          className="flex w-full sm:w-auto sm:inline-flex p-1 rounded-xl border gap-1"
+          style={{ backgroundColor: 'var(--surface-inset)', borderColor: 'var(--line)' }}
+        >
           {([
             ['boards', 'Live Boards', LayoutGrid],
             ['pairings', 'Pairings', Clock],
@@ -1999,10 +2363,16 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           ] as const).map(([id, label, Icon]) => (
             <button
               key={id}
+              type="button"
+              role="tab"
+              aria-selected={subTab === id}
               onClick={() => setSubTab(id)}
-              className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
-                subTab === id ? 'bg-emerald-600 text-white shadow' : 'text-slate-300 hover:text-white'
-              }`}
+              className="flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              style={
+                subTab === id
+                  ? { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }
+                  : { color: 'var(--muted)' }
+              }
             >
               <Icon className="w-3.5 h-3.5" />
               {label}
@@ -2015,12 +2385,23 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         {roundError && !roundDetail && (
           <div
             role="alert"
-            className="bg-red-900/25 border border-red-500/35 rounded-xl px-4 py-3 text-xs text-red-200 flex flex-wrap items-center justify-between gap-2"
+            className="border rounded-xl px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2"
+            style={{
+              backgroundColor: 'var(--danger-soft)',
+              borderColor: 'var(--danger)',
+              color: 'var(--text)',
+            }}
           >
             <span>{getErrorHint(roundError, isOffline)}</span>
             <button
+              type="button"
               onClick={manualRefreshRound}
-              className="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/30 font-semibold text-red-100 cursor-pointer flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg border font-semibold cursor-pointer flex items-center gap-1.5"
+              style={{
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--danger)',
+                color: 'var(--danger)',
+              }}
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Retry
@@ -2029,16 +2410,29 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         )}
 
         {loadingRound && !roundDetail ? (
-          <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-400">
-            <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+          <div className="py-12 flex items-center justify-center gap-2 text-xs" style={{ color: 'var(--muted)' }}>
+            <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--accent)' }} />
             Loading live boards…
           </div>
         ) : !roundDetail && roundError ? null : games.length === 0 ? (
-          <div className="bg-slate-900/70 border border-white/10 rounded-2xl p-8 text-center text-xs text-slate-400 flex flex-col items-center gap-3">
+          <div
+            className="border rounded-2xl p-8 text-center text-xs flex flex-col items-center gap-3"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--muted)',
+            }}
+          >
             <span>No live boards published for this round yet. Check back shortly or refresh.</span>
             <button
+              type="button"
               onClick={manualRefreshRound}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 font-semibold cursor-pointer flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg border font-semibold cursor-pointer flex items-center gap-1.5"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                borderColor: 'var(--line)',
+                color: 'var(--text)',
+              }}
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Refresh
@@ -2053,34 +2447,48 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
               return (
                 <button
                   key={g.id}
+                  type="button"
                   onClick={() => setFocusedGameId(g.id)}
-                  className="text-left bg-slate-900/80 hover:bg-slate-800/80 border border-white/10 hover:border-emerald-500/40 rounded-2xl p-3 flex flex-col gap-2 cursor-pointer transition"
+                  className="text-left border rounded-2xl p-3 flex flex-col gap-2 cursor-pointer transition-colors"
+                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="truncate font-semibold text-white">
-                      {b?.title ? <span className="text-amber-300 mr-1">{b.title}</span> : null}
+                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                      {b?.title ? (
+                        <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
+                          {b.title}
+                        </span>
+                      ) : null}
                       {b?.name || 'Black'}
-                      {b?.rating ? <span className="text-slate-400 ml-1">{b.rating}</span> : null}
+                      {b?.rating ? (
+                        <span className="ml-1" style={{ color: 'var(--muted)' }}>
+                          {b.rating}
+                        </span>
+                      ) : null}
                     </span>
                     <ClockDisplay
                       baseClockCs={b?.clock}
                       fetchedAt={fetchedAt}
                       isRunning={isLive && turn === 'b'}
-                      className={`font-mono px-1.5 py-0.5 rounded shrink-0 ${
-                        isLive && turn === 'b'
-                          ? 'bg-emerald-500/20 text-emerald-300 font-bold'
-                          : 'text-slate-300'
-                      }`}
+                      className="font-mono px-1.5 py-0.5 rounded shrink-0 tabular-nums"
                     />
                   </div>
 
                   <MiniBoard fen={g.fen} lastMove={g.lastMove} />
 
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="truncate font-semibold text-white">
-                      {w?.title ? <span className="text-amber-300 mr-1">{w.title}</span> : null}
+                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                      {w?.title ? (
+                        <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
+                          {w.title}
+                        </span>
+                      ) : null}
                       {w?.name || 'White'}
-                      {w?.rating ? <span className="text-slate-400 ml-1">{w.rating}</span> : null}
+                      {w?.rating ? (
+                        <span className="ml-1" style={{ color: 'var(--muted)' }}>
+                          {w.rating}
+                        </span>
+                      ) : null}
                     </span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {typeof w?.clock === 'number' && (
@@ -2088,17 +2496,16 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           baseClockCs={w.clock}
                           fetchedAt={fetchedAt}
                           isRunning={isLive && turn === 'w'}
-                          className={`font-mono px-1.5 py-0.5 rounded ${
-                            isLive && turn === 'w'
-                              ? 'bg-emerald-500/20 text-emerald-300 font-bold'
-                              : 'text-slate-300'
-                          }`}
+                          className="font-mono px-1.5 py-0.5 rounded tabular-nums"
                         />
                       )}
                       <span
-                        className={`font-mono font-bold px-1.5 py-0.5 rounded ${
-                          isLive ? 'bg-red-500/20 text-red-300' : 'bg-slate-800 text-emerald-300'
-                        }`}
+                        className="font-mono font-bold px-1.5 py-0.5 rounded"
+                        style={
+                          isLive
+                            ? { backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }
+                            : { backgroundColor: 'var(--surface-raised)', color: 'var(--accent)' }
+                        }
                       >
                         {isLive ? 'LIVE' : g.status}
                       </span>
@@ -2109,36 +2516,58 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             })}
           </div>
         ) : subTab === 'pairings' ? (
-          <div className="bg-slate-900/80 border border-white/10 rounded-2xl overflow-hidden">
+          <div
+            className="border rounded-2xl overflow-hidden"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
+          >
             {games.map((g, idx) => {
               const [w, b] = g.players;
               return (
                 <button
                   key={g.id}
+                  type="button"
                   onClick={() => setFocusedGameId(g.id)}
-                  className="w-full text-left px-4 py-3 border-b last:border-b-0 border-white/5 hover:bg-slate-800/70 flex items-center justify-between gap-3 text-xs cursor-pointer transition"
+                  className="w-full text-left px-4 py-3 border-b last:border-b-0 flex items-center justify-between gap-3 text-xs cursor-pointer transition-colors"
+                  style={{ borderColor: 'var(--line)' }}
                 >
-                  <span className="w-6 text-slate-500 font-mono shrink-0">{idx + 1}</span>
+                  <span className="w-6 font-mono shrink-0" style={{ color: 'var(--subtle)' }}>
+                    {idx + 1}
+                  </span>
                   <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-1">
-                    <span className="truncate text-white font-semibold">
-                      {w?.title ? <span className="text-amber-300 mr-1">{w.title}</span> : null}
+                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                      {w?.title ? (
+                        <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
+                          {w.title}
+                        </span>
+                      ) : null}
                       {w?.name}{' '}
                       {w?.rating ? (
-                        <span className="text-slate-400 font-normal">({w.rating})</span>
+                        <span className="font-normal" style={{ color: 'var(--muted)' }}>
+                          ({w.rating})
+                        </span>
                       ) : null}
                     </span>
-                    <span className="truncate text-white font-semibold">
-                      {b?.title ? <span className="text-amber-300 mr-1">{b.title}</span> : null}
+                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                      {b?.title ? (
+                        <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
+                          {b.title}
+                        </span>
+                      ) : null}
                       {b?.name}{' '}
                       {b?.rating ? (
-                        <span className="text-slate-400 font-normal">({b.rating})</span>
+                        <span className="font-normal" style={{ color: 'var(--muted)' }}>
+                          ({b.rating})
+                        </span>
                       ) : null}
                     </span>
                   </div>
                   <span
-                    className={`font-mono font-bold px-2 py-0.5 rounded shrink-0 ${
-                      g.status === '*' ? 'bg-red-500/20 text-red-300' : 'bg-slate-800 text-emerald-300'
-                    }`}
+                    className="font-mono font-bold px-2 py-0.5 rounded shrink-0"
+                    style={
+                      g.status === '*'
+                        ? { backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }
+                        : { backgroundColor: 'var(--surface-raised)', color: 'var(--accent)' }
+                    }
                   >
                     {g.status === '*' ? 'LIVE' : g.status}
                   </span>
@@ -2146,31 +2575,73 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
               );
             })}
           </div>
+        ) : standings.length === 0 ? (
+          <div
+            className="border rounded-2xl p-8 text-center text-xs"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--line)',
+              color: 'var(--muted)',
+            }}
+          >
+            Standings will appear once players and results are published for this round.
+          </div>
         ) : (
-          <div className="bg-slate-900/80 border border-white/10 rounded-2xl overflow-hidden">
-            <div className="grid grid-cols-[2.5rem_1fr_4rem_4rem] px-4 py-2.5 border-b border-white/10 text-[11px] font-bold text-slate-400">
-              <span>#</span>
-              <span>Player</span>
-              <span className="text-right">Rating</span>
-              <span className="text-right">Score</span>
-            </div>
-            {standings.map((p, idx) => (
-              <div
-                key={p.name}
-                className="grid grid-cols-[2.5rem_1fr_4rem_4rem] px-4 py-2.5 border-b last:border-b-0 border-white/5 text-xs items-center"
-              >
-                <span className="font-mono text-slate-400">{idx + 1}</span>
-                <span className="truncate text-white font-semibold">
-                  {p.title ? <span className="text-amber-300 mr-1">{p.title}</span> : null}
-                  {p.name}
-                  {p.fed ? <span className="text-slate-500 ml-1.5 text-[10px]">{p.fed}</span> : null}
-                </span>
-                <span className="text-right font-mono text-slate-300">{p.rating || '—'}</span>
-                <span className="text-right font-mono font-bold text-emerald-400">
-                  {p.score}/{p.games}
-                </span>
-              </div>
-            ))}
+          <div
+            className="border rounded-2xl overflow-x-auto"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
+          >
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr
+                  className="border-b text-[11px] font-bold"
+                  style={{ borderColor: 'var(--line)', color: 'var(--muted)' }}
+                >
+                  <th scope="col" className="w-10 px-4 py-2.5">#</th>
+                  <th scope="col" className="px-4 py-2.5">Player</th>
+                  <th scope="col" className="w-20 px-4 py-2.5 text-right">Rating</th>
+                  <th scope="col" className="w-20 px-4 py-2.5 text-right">Score</th>
+                </tr>
+              </thead>
+              <tbody>
+                {standings.map((p, idx) => (
+                  <tr
+                    key={p.name}
+                    className="border-b last:border-b-0 text-xs"
+                    style={{ borderColor: 'var(--line)' }}
+                  >
+                    <td className="px-4 py-2.5 font-mono tabular-nums" style={{ color: 'var(--muted)' }}>
+                      {idx + 1}
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold" style={{ color: 'var(--text)' }}>
+                      {p.title ? (
+                        <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
+                          {p.title}
+                        </span>
+                      ) : null}
+                      {p.name}
+                      {p.fed ? (
+                        <span className="ml-1.5 text-[10px]" style={{ color: 'var(--subtle)' }}>
+                          {p.fed}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td
+                      className="px-4 py-2.5 text-right font-mono tabular-nums"
+                      style={{ color: 'var(--muted)' }}
+                    >
+                      {p.rating || '—'}
+                    </td>
+                    <td
+                      className="px-4 py-2.5 text-right font-mono font-bold tabular-nums"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {p.score}/{p.games}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
@@ -2181,108 +2652,165 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     <div className="w-full min-w-0 max-w-[1200px] mx-auto px-4 py-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Radio className="w-5 h-5 text-emerald-400" />
+          <h1 className="text-xl font-bold flex items-center gap-2" style={{ color: 'var(--text)' }}>
+            <Radio className="w-5 h-5" style={{ color: 'var(--accent)' }} />
             Broadcasts
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          </h1>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
             Live boards, pairings &amp; standings from official tournaments.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={() => void loadTop()}
           disabled={loading}
-          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          className="px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          style={{
+            backgroundColor: 'var(--surface-raised)',
+            borderColor: 'var(--line)',
+            color: 'var(--text)',
+          }}
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           Refresh
         </button>
       </div>
 
-      {isOffline && (
+      {(isOffline || topError) && (
         <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 bg-amber-900/25 border border-amber-500/35 rounded-xl px-4 py-2.5 text-xs text-amber-200"
+          role={topError ? 'alert' : 'status'}
+          className="flex flex-wrap items-center justify-between gap-2 border rounded-xl px-4 py-2.5 text-xs"
+          style={{
+            backgroundColor: isOffline ? 'var(--warn-soft)' : 'var(--danger-soft)',
+            borderColor: isOffline ? 'var(--warn)' : 'var(--danger)',
+            color: 'var(--text)',
+          }}
         >
-          <div className="flex items-center gap-2">
-            <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
-            <span>You appear to be offline. Broadcast lists require an internet connection.</span>
+          <div className="flex items-center gap-2 min-w-0">
+            {isOffline ? (
+              <WifiOff className="w-4 h-4 shrink-0" style={{ color: 'var(--warn)' }} />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: 'var(--danger)' }} />
+            )}
+            <span>
+              {isOffline
+                ? 'You appear to be offline. Broadcast lists require an internet connection.'
+                : getErrorHint(topError, isOffline)}
+            </span>
           </div>
           <button
+            type="button"
             onClick={() => void loadTop()}
-            className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 font-semibold text-amber-100 cursor-pointer"
+            className="px-3 py-1 rounded-lg border font-semibold cursor-pointer flex items-center gap-1.5 shrink-0"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: isOffline ? 'var(--warn)' : 'var(--danger)',
+              color: isOffline ? 'var(--warn)' : 'var(--danger)',
+            }}
           >
+            <RefreshCw className="w-3.5 h-3.5" />
             Retry
           </button>
         </div>
       )}
 
-      <div className="fw-broadcast-tabs flex w-full sm:w-auto sm:inline-flex bg-slate-900 p-1 rounded-xl border border-white/10 gap-1">
+      <div
+        role="tablist"
+        aria-label="Broadcast filter"
+        className="fw-broadcast-tabs flex w-full sm:w-auto sm:inline-flex p-1 rounded-xl border gap-1"
+        style={{ backgroundColor: 'var(--surface-inset)', borderColor: 'var(--line)' }}
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={filter === 'live'}
           onClick={() => setFilter('live')}
-          aria-pressed={filter === 'live'}
-          className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
-            filter === 'live' ? 'bg-red-600/90 text-white shadow' : 'text-slate-300 hover:text-white'
-          }`}
+          className="flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          style={
+            filter === 'live'
+              ? { backgroundColor: 'var(--danger)', color: '#ffffff' }
+              : { color: 'var(--muted)' }
+          }
         >
-          ● Live ({liveCount})
+          <span aria-hidden="true">●</span> <span className="sr-only">Live</span>Live ({liveCount})
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={filter === 'active'}
           onClick={() => setFilter('active')}
-          aria-pressed={filter === 'active'}
-          className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
-            filter === 'active' ? 'bg-emerald-600 text-white shadow' : 'text-slate-300 hover:text-white'
-          }`}
+          className="flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          style={
+            filter === 'active'
+              ? { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }
+              : { color: 'var(--muted)' }
+          }
         >
           Active ({activeItems.length})
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={filter === 'upcoming'}
           onClick={() => setFilter('upcoming')}
-          aria-pressed={filter === 'upcoming'}
-          className={`flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
-            filter === 'upcoming' ? 'bg-emerald-600 text-white shadow' : 'text-slate-300 hover:text-white'
-          }`}
+          className="flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          style={
+            filter === 'upcoming'
+              ? { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }
+              : { color: 'var(--muted)' }
+          }
         >
           Upcoming ({upcomingItems.length})
         </button>
       </div>
 
-      {topError && (
-        <div
-          role="alert"
-          className="bg-red-900/25 border border-red-500/35 rounded-xl px-4 py-3 text-xs text-red-200 flex flex-wrap items-center justify-between gap-2"
-        >
-          <span>{getErrorHint(topError, isOffline)}</span>
-          <button
-            onClick={() => void loadTop()}
-            className="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/30 font-semibold text-red-100 cursor-pointer flex items-center gap-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Retry
-          </button>
-        </div>
-      )}
-
       {loading ? (
-        <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-400">
-          <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+        <div className="py-12 flex items-center justify-center gap-2 text-xs" style={{ color: 'var(--muted)' }}>
+          <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--accent)' }} />
           Loading tournaments…
         </div>
       ) : visibleItems.length === 0 ? (
-        <div className="bg-slate-900/70 border border-white/10 rounded-2xl p-8 text-center text-xs text-slate-400 flex flex-col items-center gap-3">
+        <div
+          className="border rounded-2xl p-8 text-center text-xs flex flex-col items-center gap-3"
+          style={{
+            backgroundColor: 'var(--surface)',
+            borderColor: 'var(--line)',
+            color: 'var(--muted)',
+          }}
+        >
           <span>
             {filter === 'upcoming'
               ? 'No upcoming tournaments are currently listed.'
-              : 'No tournaments in this view right now.'}
+              : filter === 'live'
+                ? 'No live rounds are playing right now.'
+                : 'No tournaments in this view right now.'}
           </span>
-          <button
-            onClick={() => void loadTop()}
-            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 font-semibold cursor-pointer flex items-center gap-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {filter === 'live' && activeItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFilter('active')}
+                className="px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }}
+              >
+                View Active
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadTop()}
+              className="px-3 py-1.5 rounded-lg border font-semibold cursor-pointer flex items-center gap-1.5"
+              style={{
+                backgroundColor: 'var(--surface-raised)',
+                borderColor: 'var(--line)',
+                color: 'var(--text)',
+              }}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -2292,6 +2820,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             return (
               <button
                 key={`${item.tour.id}-${item.round.id}`}
+                type="button"
                 onClick={() => {
                   setSubTab('boards');
                   setFocusedGameId(null);
@@ -2299,22 +2828,37 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   setStaleError(null);
                   setSelected(item);
                 }}
-                className="text-left bg-slate-900/80 hover:bg-slate-800/80 border border-white/10 hover:border-emerald-500/40 rounded-2xl p-4 flex flex-col gap-2 cursor-pointer transition"
+                className="text-left border rounded-2xl p-4 flex flex-col gap-2 cursor-pointer transition-colors"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                  <div
+                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                  >
                     <Trophy className="w-4 h-4" />
                   </div>
                   {isLive && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-300 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1"
+                      style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
                       LIVE
                     </span>
                   )}
                 </div>
-                <div className="text-sm font-bold text-white leading-snug">{item.tour.name}</div>
-                <div className="text-xs text-emerald-300 font-semibold">{item.round.name}</div>
-                {meta && <div className="text-[11px] text-slate-400 truncate">{meta}</div>}
+                <div className="text-sm font-bold leading-snug" style={{ color: 'var(--text)' }}>
+                  {item.tour.name}
+                </div>
+                <div className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+                  {item.round.name}
+                </div>
+                {meta && (
+                  <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
+                    {meta}
+                  </div>
+                )}
               </button>
             );
           })}

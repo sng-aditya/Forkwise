@@ -4,13 +4,19 @@
    ========================================================================== */
 
 /* Shared visual tokens */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 .fw-app {
   --page: #151719;
   --surface: #202325;
   --surface-raised: #2a2e31;
   --surface-inset: #191b1d;
-  --line: #363b3e;
-  --line-strong: #495054;
+  --line: #3e4549;
+  --line-strong: #596268;
   --text: #f0f1ee;
   --muted: #b1b7b4;
   --subtle: #929a96;
@@ -18,8 +24,10 @@
   --accent-hover: #bfd9b2;
   --on-accent: #192219;
   --accent-soft: #303c30;
-  --danger: #f87171;
-  --danger-soft: rgb(239 68 68 / 14%);
+  --danger: #fca5a5;
+  --danger-bg: #b91c1c;
+  --on-danger: #ffffff;
+  --danger-soft: rgb(239 68 68 / 16%);
   --warn: #fbbf24;
   --warn-soft: rgb(245 158 11 / 14%);
   --space-5: 24px;
@@ -29,9 +37,8 @@
   --radius-pill: 9999px;
   --shadow-card: 0 2px 10px rgb(0 0 0 / 22%);
   --shadow-popover: 0 12px 32px rgb(0 0 0 / 30%);
-  --focus-ring: 0 0 0 2px var(--page), 0 0 0 4px var(--accent);
-  --motion-fast: 140ms;
-  --motion-normal: 180ms;
+  --motion-fast: 150ms;
+  --motion-normal: 200ms;
   --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-data: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-family: var(--font-ui);
@@ -44,6 +51,8 @@
 .fw-app main {
   min-width: 0;
   max-width: 100%;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .fw-app > #workspace-content > header,
@@ -81,19 +90,21 @@
   --surface: #ffffff;
   --surface-raised: #e8ece6;
   --surface-inset: #eef0ec;
-  --line: #c9cfca;
-  --line-strong: #aeb7b0;
+  --line: #9ba59d;
+  --line-strong: #737e75;
   --text: #202621;
-  --muted: #505a53;
-  --subtle: #59635c;
+  --muted: #4a544d;
+  --subtle: #555f58;
   --accent: #405f38;
   --accent-hover: #34502e;
   --on-accent: #ffffff;
   --accent-soft: #dce8d7;
   --danger: #b91c1c;
+  --danger-bg: #b91c1c;
+  --on-danger: #ffffff;
   --danger-soft: rgb(185 28 28 / 10%);
-  --warn: #b45309;
-  --warn-soft: rgb(180 83 9 / 10%);
+  --warn: #92400e;
+  --warn-soft: rgb(146 64 14 / 10%);
   --shadow-card: 0 1px 4px rgb(15 23 20 / 6%), 0 2px 12px rgb(15 23 20 / 5%);
   --shadow-popover: 0 12px 32px rgb(15 23 20 / 14%);
 }
@@ -141,8 +152,8 @@
 }
 
 .fw-app :is(button, a, select, summary, input, textarea):focus-visible:not([data-square]) {
-  outline: none;
-  box-shadow: var(--focus-ring);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .fw-app :is(button, select, summary):not([data-square]):not(.fw-move-cell):not(.fw-timeline-bar):not([role="switch"]):not(.fw-compact-btn) {
@@ -399,6 +410,7 @@
 
 .fw-app .fw-board-stage [data-square]:focus-visible {
   outline: 3px solid #111 !important;
+  outline-offset: -3px;
   box-shadow: inset 0 0 0 5px #fff;
 }
 
@@ -856,6 +868,20 @@
 
   .fw-app .fw-move-ticker {
     min-height: 36px;
+  }
+}
+
+/* Coarse pointer (touch) minimum 44px hit areas */
+@media (pointer: coarse) {
+  .fw-app :is(button, select, summary):not([data-square]):not(.fw-move-cell):not(.fw-timeline-bar):not([role="switch"]):not(.fw-compact-btn) {
+    min-height: 44px;
+  }
+  .fw-app button:has(> svg:only-child):not([data-square]):not(.fw-compact-btn) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .fw-app button.fw-timeline-bar {
+    min-height: 32px;
   }
 }
 

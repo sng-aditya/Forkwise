@@ -114,11 +114,15 @@ export const OpeningExplorerScreen: React.FC<OpeningExplorerScreenProps> = ({
   const [masters, setMasters] = useState<MastersExplorerResult | null>(null);
   const [loadingMasters, setLoadingMasters] = useState(false);
   const [mastersError, setMastersError] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
   const abortRef = useRef<AbortController | null>(null);
 
   // Opening Repertoire state
   const [repertoire, setRepertoire] = useState<RepertoireLine[]>(() => loadRepertoire());
   const [repColorFilter, setRepColorFilter] = useState<'all' | 'w' | 'b'>('all');
+  const [pendingDeleteLineId, setPendingDeleteLineId] = useState<string | null>(null);
 
   // Drill quiz state
   const [drillIndex, setDrillIndex] = useState(0);
@@ -265,6 +269,23 @@ export const OpeningExplorerScreen: React.FC<OpeningExplorerScreenProps> = ({
     void loadMasters();
     return () => {
       abortRef.current?.abort();
+    };
+  }, [loadMasters]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOffline(false);
+      void loadMasters();
+    };
+    const onOffline = () => {
+      setIsOffline(true);
+      setMastersError('You appear to be offline. Showing local ECO opening book below.');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
   }, [loadMasters]);
 
@@ -526,19 +547,51 @@ export const OpeningExplorerScreen: React.FC<OpeningExplorerScreenProps> = ({
                         <Play className="w-3 h-3" style={{ color: 'var(--accent)' }} />
                         Explore
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteLine(line.id)}
-                        aria-label={`Remove ${line.name} from repertoire`}
-                        className="p-1.5 rounded-lg border cursor-pointer"
-                        style={{
-                          backgroundColor: 'var(--surface)',
-                          borderColor: 'var(--line)',
-                          color: 'var(--muted)',
-                        }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {pendingDeleteLineId === line.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleDeleteLine(line.id);
+                              setPendingDeleteLineId(null);
+                            }}
+                            className="px-2 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--danger-soft)',
+                              borderColor: 'var(--danger)',
+                              color: 'var(--danger)',
+                            }}
+                          >
+                            Confirm?
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteLineId(null)}
+                            className="px-2 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer"
+                            style={{
+                              backgroundColor: 'var(--surface)',
+                              borderColor: 'var(--line)',
+                              color: 'var(--muted)',
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteLineId(line.id)}
+                          aria-label={`Remove ${line.name} from repertoire`}
+                          className="p-1.5 rounded-lg border cursor-pointer"
+                          style={{
+                            backgroundColor: 'var(--surface)',
+                            borderColor: 'var(--line)',
+                            color: 'var(--muted)',
+                          }}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -876,8 +929,9 @@ export const OpeningExplorerScreen: React.FC<OpeningExplorerScreenProps> = ({
               );
             })}
           </div>
-        ) : mastersError ? (
+        ) : (mastersError || isOffline) ? (
           <div
+            role="status"
             className="rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
             style={{
               backgroundColor: 'var(--surface-inset)',
@@ -885,9 +939,11 @@ export const OpeningExplorerScreen: React.FC<OpeningExplorerScreenProps> = ({
             }}
           >
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <WifiOff className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+              <WifiOff className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--warn)' }} />
               <div className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-                {mastersError}
+                {isOffline
+                  ? 'You appear to be offline. Showing local ECO opening book below.'
+                  : mastersError}
               </div>
             </div>
             <button
@@ -906,14 +962,37 @@ export const OpeningExplorerScreen: React.FC<OpeningExplorerScreenProps> = ({
         ) : (
           loadingMasters && (
             <div
-              className="rounded-xl p-6 flex items-center justify-center gap-2 text-xs"
+              className="rounded-xl overflow-hidden"
+              aria-busy="true"
+              aria-label="Loading live Masters statistics"
               style={{
                 backgroundColor: 'var(--surface-inset)',
-                color: 'var(--muted)',
+                border: '1px solid var(--line)',
               }}
             >
-              <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--accent)' }} />
-              Loading live Masters statistics...
+              <div
+                className="grid grid-cols-[72px_88px_1fr_36px] sm:grid-cols-[84px_112px_72px_1fr_36px] items-center gap-3 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: 'var(--subtle)', borderBottom: '1px solid var(--line)' }}
+              >
+                <span>Move</span>
+                <span className="text-right">Games</span>
+                <span className="hidden sm:block text-right">Avg Elo</span>
+                <span>White / Draw / Black</span>
+                <span className="sr-only">Save</span>
+              </div>
+              {[0, 1, 2, 3, 4].map((row) => (
+                <div
+                  key={row}
+                  className="grid grid-cols-[72px_88px_1fr_36px] sm:grid-cols-[84px_112px_72px_1fr_36px] items-center gap-3 px-3 py-2.5 animate-pulse"
+                  style={{ borderBottom: row < 4 ? '1px solid var(--line)' : undefined }}
+                >
+                  <div className="h-4 w-10 rounded" style={{ backgroundColor: 'var(--surface-raised)' }} />
+                  <div className="h-3.5 w-16 rounded ml-auto" style={{ backgroundColor: 'var(--surface-raised)' }} />
+                  <div className="hidden sm:block h-3.5 w-10 rounded ml-auto" style={{ backgroundColor: 'var(--surface-raised)' }} />
+                  <div className="h-4 w-full rounded" style={{ backgroundColor: 'var(--surface-raised)' }} />
+                  <div className="h-7 w-8 rounded" style={{ backgroundColor: 'var(--surface-raised)' }} />
+                </div>
+              ))}
             </div>
           )
         )}

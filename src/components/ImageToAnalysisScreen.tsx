@@ -110,10 +110,6 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
   const [progress, setProgress] = useState<RecognitionProgress | null>(null);
   const [recognitionResult, setRecognitionResult] = useState<RecognitionResult | null>(null);
 
-  useEffect(() => {
-    warmUpLocalRecognizer();
-  }, []);
-
   // Interactive 64-square position editor state
   const [grid, setGrid] = useState<(PieceCode | null)[][]>(() =>
     placementToGrid('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')
@@ -146,6 +142,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
   const validation = validateChessPosition(fullFen);
 
   const processDataUrl = async (dataUrl: string) => {
+    warmUpLocalRecognizer();
     setPasteHint('');
     setImageUrl(dataUrl);
     setRecognitionResult(null);
@@ -181,6 +178,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
   }, [incomingImageDataUrl]);
 
   const handlePasteFromClipboardButton = async () => {
+    warmUpLocalRecognizer();
     setPasteHint('');
     try {
       if (!navigator.clipboard || !navigator.clipboard.read) {
@@ -280,6 +278,7 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
       <div
         onDragOver={(e) => {
           e.preventDefault();
+          warmUpLocalRecognizer();
           setIsDragging(true);
         }}
         onDragLeave={() => setIsDragging(false)}
@@ -310,7 +309,10 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
               className="hidden"
             />
             <button
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => {
+                warmUpLocalRecognizer();
+                fileInputRef.current?.click();
+              }}
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <ImageIcon className="w-3.5 h-3.5" />
@@ -338,7 +340,10 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
               className="hidden"
             />
             <button
-              onClick={() => cameraInputRef.current?.click()}
+              onClick={() => {
+                warmUpLocalRecognizer();
+                cameraInputRef.current?.click();
+              }}
               className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5 text-sky-400" />

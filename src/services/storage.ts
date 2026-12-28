@@ -16,7 +16,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   soundEnabled: true,
   soundPack: 'classic',
   defaultOrientation: 'w',
-  themeMode: 'dark',
+  themeMode: 'system',
   explanationLevel: 'intermediate',
   engineConfig: DEFAULT_ENGINE_CONFIG,
   classificationRules: DEFAULT_CLASSIFICATION_RULES,

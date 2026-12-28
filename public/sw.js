@@ -1,7 +1,8 @@
 const CACHE_PREFIX = 'forkwise-shell-';
 const CACHE_VERSION = '__SW_VERSION__';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
-const SHELL_ASSETS = [
+const NAVIGATION_TIMEOUT_MS = 4000;
+const BASE_SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
@@ -9,6 +10,13 @@ const SHELL_ASSETS = [
   '/icon-192.png',
   '/icon-512.png',
 ];
+const PRECACHE_ASSETS = /* __SW_PRECACHE_ASSETS__ */ [];
+const SHELL_ASSETS = Array.from(
+  new Set([
+    ...BASE_SHELL_ASSETS,
+    ...(Array.isArray(PRECACHE_ASSETS) ? PRECACHE_ASSETS : []),
+  ])
+);
 
 function shouldBypassCache(url) {
   if (url.origin !== self.location.origin) return true;
@@ -19,12 +27,27 @@ function shouldBypassCache(url) {
   return false;
 }
 
+function fetchWithTimeout(request, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('Navigation network timeout'));
+    }, timeoutMs);
+    fetch(request).then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
   );
 });
 
@@ -56,11 +79,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (shouldBypassCache(url)) return;
 
-  // Network-first for HTML navigation so users receive fresh builds,
-  // with reliable fallback to the cached app shell when offline.
+  // Network-first with timeout for HTML navigation so users receive fresh builds,
+  // with reliable fallback to the cached app shell when offline or slow.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetchWithTimeout(request, NAVIGATION_TIMEOUT_MS)
         .then((res) => {
           if (res.ok && res.type === 'basic') {
             const copy = res.clone();
@@ -68,23 +91,44 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/index.html').then((cached) => cached || caches.match('/')))
+        .catch(() =>
+          caches
+            .match('/index.html')
+            .then((cached) => cached || caches.match('/'))
+            .then(
+              (fallback) =>
+                fallback ||
+                new Response('Offline', {
+                  status: 503,
+                  headers: { 'Content-Type': 'text/plain' },
+                })
+            )
+        )
     );
     return;
   }
 
   // Cache-first for same-origin static shell assets.
   event.respondWith(
-    caches.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((res) => {
-          if (res.ok && res.type === 'basic') {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return res;
-        })
-    )
+    caches
+      .match(request)
+      .then(
+        (cached) =>
+          cached ||
+          fetch(request).then((res) => {
+            if (res.ok && res.type === 'basic') {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return res;
+          })
+      )
+      .catch(
+        () =>
+          new Response('Offline', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain' },
+          })
+      )
   );
 });

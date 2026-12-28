@@ -52,6 +52,7 @@ interface Props {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const CORE_ONLINE_TIMES = ['1+0', '3+0', '3+2', '5+0', '10+0', '15+10', '30+0'];
+const REQUEST_TIMEOUT_MS = 20_000;
 
 function parseGameInput(raw: string): string | null {
   const trimmed = raw.trim();
@@ -783,11 +784,11 @@ function ActiveOnlineGame({
     }, {
       onRequestTakeback: (payload) => {
         if (payload.by === seatRef.current) return;
-        setIncomingRequest({ ...payload, expiresAt: Date.now() + 5000 });
+        setIncomingRequest({ ...payload, expiresAt: Date.now() + REQUEST_TIMEOUT_MS });
       },
       onRequestHint: (payload) => {
         if (payload.by === seatRef.current) return;
-        setIncomingRequest({ ...payload, expiresAt: Date.now() + 5000 });
+        setIncomingRequest({ ...payload, expiresAt: Date.now() + REQUEST_TIMEOUT_MS });
       },
       onRespondRequest: (payload) => {
         const pendingOut = outgoingRequestRef.current;
@@ -825,7 +826,19 @@ function ActiveOnlineGame({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Auto-decline incoming approval request when 5s expires
+  useEffect(() => {
+    if (!controlsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setControlsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [controlsOpen]);
+
+  // Auto-decline incoming approval request when 20s expires
   useEffect(() => {
     if (!incomingRequest) return;
     if (now < incomingRequest.expiresAt) return;
@@ -843,7 +856,7 @@ function ActiveOnlineGame({
     showNotice(`${label} request auto-declined (expired).`, 'neutral');
   }, [incomingRequest, now]);
 
-  // Clear outgoing waiting state when 5s expires
+  // Clear outgoing waiting state when 20s expires
   useEffect(() => {
     if (!outgoingRequest) return;
     if (now < outgoingRequest.expiresAt) return;
@@ -860,8 +873,8 @@ function ActiveOnlineGame({
       type === 'takeback'
         ? channel.sendRequestTakeback(game.seat)
         : channel.sendRequestHint(game.seat);
-    setOutgoingRequest(payload);
-    showNotice(`Sent ${type} request — waiting 5s…`, 'neutral');
+    setOutgoingRequest({ ...payload, expiresAt: Date.now() + REQUEST_TIMEOUT_MS });
+    showNotice(`Sent ${type} request — waiting 20s…`, 'neutral');
   };
 
   const respondIncomingRequest = (accepted: boolean) => {
@@ -989,7 +1002,7 @@ function ActiveOnlineGame({
             style={
               isLow
                 ? {
-                    background: '#ef4444',
+                    background: '#b91c1c',
                     color: '#fff',
                   }
                 : isTurn
@@ -1156,7 +1169,6 @@ function ActiveOnlineGame({
           </p>
           <div className="fw-join-link">
             <input
-              autoFocus
               aria-label="Your player name"
               placeholder="Enter your name"
               maxLength={32}
@@ -1265,93 +1277,100 @@ function ActiveOnlineGame({
 
       {incomingRequest && (() => {
         const remainingMs = Math.max(0, incomingRequest.expiresAt - now);
-        const pct = Math.max(0, Math.min(100, (remainingMs / 5000) * 100));
+        const pct = Math.max(0, Math.min(100, (remainingMs / REQUEST_TIMEOUT_MS) * 100));
         const secLeft = Math.max(0, Math.ceil(remainingMs / 1000));
         const isTakeback = incomingRequest.type === 'takeback';
         const opponentName = game.players[incomingRequest.by] || 'Opponent';
+        const announcement = `${opponentName} asked for a ${isTakeback ? 'move takeback' : 'hint'}. 20 seconds to respond.`;
         return (
-          <div
-            role="alertdialog"
-            aria-live="assertive"
-            aria-label={`${isTakeback ? 'Takeback' : 'Hint'} approval request`}
-            className="fixed bottom-5 right-5 z-50 w-[min(340px,calc(100vw-28px))] rounded-2xl overflow-hidden shadow-2xl"
-            style={{
-              background: 'var(--surface)',
-              border: '1px solid var(--accent)',
-              boxShadow: '0 18px 48px rgba(0, 0, 0, 0.45)',
-            }}
-          >
-            <div className="p-4 flex flex-col gap-3">
-              <div className="flex items-start gap-3">
-                <span
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                  style={{
-                    background: 'var(--accent-soft)',
-                    color: 'var(--accent)',
-                    border: '1px solid var(--line)',
-                  }}
-                >
-                  {isTakeback ? <Undo2 size={16} /> : <Lightbulb size={16} />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
-                      {isTakeback ? 'Takeback requested' : 'Hint requested'}
-                    </strong>
-                    <span
-                      className="text-[11px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded"
-                      style={{ background: 'var(--surface-inset)', color: 'var(--accent)' }}
-                    >
-                      {secLeft}s
-                    </span>
-                  </div>
-                  <p className="text-xs mt-0.5 m-0" style={{ color: 'var(--muted)' }}>
-                    {opponentName} asked for a {isTakeback ? 'move takeback' : 'hint'}.
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => respondIncomingRequest(true)}
-                  className="py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{
-                    background: 'var(--accent)',
-                    color: 'var(--on-accent)',
-                    border: '1px solid var(--accent)',
-                  }}
-                >
-                  <Check size={14} /> Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() => respondIncomingRequest(false)}
-                  className="py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                  style={{
-                    background: 'var(--surface-inset)',
-                    color: 'var(--text)',
-                    border: '1px solid var(--line)',
-                  }}
-                >
-                  <X size={14} /> Decline
-                </button>
-              </div>
+          <>
+            <div key={incomingRequest.requestId} className="sr-only" aria-live="polite" aria-atomic="true">
+              {announcement}
             </div>
             <div
-              className="w-full h-1"
-              style={{ background: 'var(--surface-inset)' }}
-              aria-hidden="true"
+              role="alertdialog"
+              aria-modal="false"
+              aria-labelledby="incoming-request-title"
+              aria-label={`${isTakeback ? 'Takeback' : 'Hint'} approval request`}
+              className="fixed bottom-5 right-5 z-50 w-[min(340px,calc(100vw-28px))] rounded-2xl overflow-hidden shadow-2xl"
+              style={{
+                background: 'var(--surface)',
+                border: '1px solid var(--accent)',
+                boxShadow: '0 18px 48px rgba(0, 0, 0, 0.45)',
+              }}
             >
+              <div className="p-4 flex flex-col gap-3">
+                <div className="flex items-start gap-3">
+                  <span
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    {isTakeback ? <Undo2 size={16} /> : <Lightbulb size={16} />}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <strong id="incoming-request-title" className="text-sm font-semibold" style={{ color: 'var(--text)' }}>
+                        {isTakeback ? 'Takeback requested' : 'Hint requested'}
+                      </strong>
+                      <span
+                        className="text-[11px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded"
+                        style={{ background: 'var(--surface-inset)', color: 'var(--accent)' }}
+                      >
+                        {secLeft}s
+                      </span>
+                    </div>
+                    <p className="text-xs mt-0.5 m-0" style={{ color: 'var(--muted)' }}>
+                      {opponentName} asked for a {isTakeback ? 'move takeback' : 'hint'}.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => respondIncomingRequest(true)}
+                    className="py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      background: 'var(--accent)',
+                      color: 'var(--on-accent)',
+                      border: '1px solid var(--accent)',
+                    }}
+                  >
+                    <Check size={14} /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => respondIncomingRequest(false)}
+                    className="py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      background: 'var(--surface-inset)',
+                      color: 'var(--text)',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    <X size={14} /> Decline
+                  </button>
+                </div>
+              </div>
               <div
-                style={{
-                  height: '100%',
-                  width: `${pct}%`,
-                  background: 'var(--accent)',
-                  transition: 'width 250ms linear',
-                }}
-              />
+                className="w-full h-1"
+                style={{ background: 'var(--surface-inset)' }}
+                aria-hidden="true"
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${pct}%`,
+                    background: 'var(--accent)',
+                    transition: 'width 250ms linear',
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          </>
         );
       })()}
 

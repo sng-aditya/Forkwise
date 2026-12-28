@@ -27,40 +27,50 @@ export const EvalBar: React.FC<EvalBarProps> = ({ scoreCp, scoreMate, orientatio
   const topHeight = topIsWhite ? whitePct : 100 - whitePct;
 
   const whiteAdvantage = (scoreMate !== null && scoreMate > 0) || (scoreCp !== null && scoreCp >= 0);
+  const labelOnWhite = whiteAdvantage;
+  const labelAtBottom = whiteAdvantage ? whiteOnBottom : !whiteOnBottom;
 
   return (
     <div
-      className="fw-eval-bar w-3.5 sm:w-4 self-stretch rounded-sm overflow-hidden bg-slate-900 border border-white/15 flex flex-col relative select-none shadow-md shrink-0"
+      role="img"
+      aria-label={`Position evaluation: ${label}`}
+      className="fw-eval-bar w-7 sm:w-8 self-stretch rounded-sm overflow-hidden flex flex-col relative select-none shadow-md shrink-0"
+      style={{
+        backgroundColor: '#18181b',
+        border: '1px solid var(--line)',
+      }}
       title={`Evaluation: ${label}`}
     >
       {/* Top section */}
       <div
-        className="w-full transition-all duration-500 ease-out"
+        className="w-full transition-all duration-200 ease-out"
         style={{
           height: `${topHeight}%`,
-          backgroundColor: topIsWhite ? '#f8fafc' : '#262626',
+          backgroundColor: topIsWhite ? '#f8fafc' : '#18181b',
         }}
       />
       {/* Bottom section */}
       <div
-        className="w-full flex-1 transition-all duration-500 ease-out"
+        className="w-full flex-1 transition-all duration-200 ease-out"
         style={{
-          backgroundColor: whiteOnBottom ? '#f8fafc' : '#262626',
+          backgroundColor: whiteOnBottom ? '#f8fafc' : '#18181b',
         }}
       />
       {/* Zero midpoint tick */}
-      <div className="absolute left-0 right-0 top-1/2 h-[2px] -translate-y-1/2 bg-orange-400/80 pointer-events-none" />
-      {/* Compact numeric advantage */}
+      <div
+        aria-hidden="true"
+        className="absolute left-0 right-0 top-1/2 h-[2px] -translate-y-1/2 pointer-events-none"
+        style={{ backgroundColor: 'rgba(251, 146, 60, 0.85)' }}
+      />
+      {/* Readable numeric advantage with explicit contrast-safe ink */}
       <span
-        className={`absolute left-0 right-0 text-center text-[7px] leading-none font-extrabold tracking-tighter pointer-events-none tabular-nums ${
-          whiteAdvantage
-            ? whiteOnBottom
-              ? 'bottom-1 text-slate-900'
-              : 'top-1 text-slate-900'
-            : whiteOnBottom
-              ? 'top-1 text-slate-100'
-              : 'bottom-1 text-slate-100'
+        aria-hidden="true"
+        className={`absolute left-0 right-0 text-center text-[9px] sm:text-[10px] leading-none font-extrabold tracking-tight pointer-events-none tabular-nums px-0.5 ${
+          labelAtBottom ? 'bottom-1' : 'top-1'
         }`}
+        style={{
+          color: labelOnWhite ? '#0f172a' : '#f8fafc',
+        }}
       >
         {label}
       </span>

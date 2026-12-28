@@ -6,6 +6,7 @@ interface PieceProps {
   color: 'w' | 'b';
   theme?: PieceTheme;
   className?: string;
+  disableShadow?: boolean;
 }
 
 export const PIECE_THEMES: Record<PieceTheme, { name: string; desc: string }> = {
@@ -24,15 +25,20 @@ export const ChessPiece: React.FC<PieceProps> = ({
   color,
   theme = 'cburnett',
   className = 'w-full h-full',
+  disableShadow = false,
 }) => {
   if (theme === 'cburnett' || theme === 'merida' || theme === 'alpha') {
     return (
       <img
         src={`/pieces/${theme}/${color}${type.toUpperCase()}.svg`}
         alt={`${color === 'w' ? 'White' : 'Black'} ${type}`}
+        width={45}
+        height={45}
+        decoding="async"
+        loading="lazy"
         draggable={false}
         className={`${className} object-contain select-none pointer-events-none`}
-        style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.28))' }}
+        style={disableShadow ? undefined : { filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.28))' }}
       />
     );
   }
@@ -41,9 +47,13 @@ export const ChessPiece: React.FC<PieceProps> = ({
       <img
         src={`/pieces/guardians/${color}${type}.png`}
         alt={`${color === 'w' ? 'White' : 'Black'} ${type}`}
+        width={45}
+        height={45}
+        decoding="async"
+        loading="lazy"
         draggable={false}
         className={`${className} object-contain select-none pointer-events-none`}
-        style={{ filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.42))' }}
+        style={disableShadow ? undefined : { filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.42))' }}
       />
     );
   }

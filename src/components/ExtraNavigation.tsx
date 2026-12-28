@@ -18,18 +18,27 @@ export function ExtraNavigation({ screen, navigate }: {
         ref.current.querySelector('summary')?.focus();
       }
     };
+    const handleFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget as Node | null;
+      if (ref.current?.open && (!next || !ref.current.contains(next))) {
+        ref.current.open = false;
+      }
+    };
+    const el = ref.current;
     document.addEventListener('click', close);
     document.addEventListener('keydown', escape);
+    el?.addEventListener('focusout', handleFocusOut);
     return () => {
       document.removeEventListener('click', close);
       document.removeEventListener('keydown', escape);
+      el?.removeEventListener('focusout', handleFocusOut);
     };
   }, []);
   return <details ref={ref} className="fw-extra-nav lg:hidden">
     <summary aria-label="Menu">
       <Menu size={19} aria-hidden="true" />
     </summary>
-    <nav aria-label="All destinations" className="fw-extra-nav-panel">
+    <nav aria-label="More pages" className="fw-extra-nav-panel">
       {ALL_DESTINATIONS.map(({ id, label }) => <button key={id} type="button"
         aria-current={isRouteActive(screen, id, 'exact') ? 'page' : undefined}
         onClick={() => { if (ref.current) ref.current.open = false; navigate(id); }}>

@@ -2,11 +2,13 @@
   "name": "Forkwise — Chess Analysis & Improvement",
   "short_name": "Forkwise",
   "description": "Analyse games with Stockfish, explore openings, detect weaknesses, and play bots or friends.",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#101a15",
-  "theme_color": "#142019",
+  "background_color": "#151719",
+  "theme_color": "#151719",
+  "categories": ["games", "entertainment"],
   "orientation": "any",
   "icons": [
     {

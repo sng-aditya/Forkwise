@@ -637,17 +637,28 @@ export async function fetchMastersOpeningExplorer(
 }
 
 /**
+ * Fetches today's real verified puzzle from Lichess public Daily Puzzle API,
+ * returning structured error details on network/HTTP/timeout/parse failure.
+ * https://lichess.org/api/puzzle/daily
+ */
+export async function fetchLichessDailyPuzzleResult(
+  options?: LichessRequestOptions
+): Promise<LichessApiResult<LichessDailyPuzzle>> {
+  return fetchJsonWithGuard(
+    'https://lichess.org/api/puzzle/daily',
+    validateDailyPuzzle,
+    options
+  );
+}
+
+/**
  * Fetches today's real verified puzzle from Lichess public Daily Puzzle API.
  * https://lichess.org/api/puzzle/daily
  */
 export async function fetchLichessDailyPuzzle(
   options?: LichessRequestOptions
 ): Promise<LichessDailyPuzzle | null> {
-  const result = await fetchJsonWithGuard(
-    'https://lichess.org/api/puzzle/daily',
-    validateDailyPuzzle,
-    options
-  );
+  const result = await fetchLichessDailyPuzzleResult(options);
   return result.ok ? result.data : null;
 }
 

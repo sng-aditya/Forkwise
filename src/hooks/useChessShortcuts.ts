@@ -11,6 +11,8 @@ export interface ChessShortcutHandlers {
 }
 
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
+const HOLD_DELAY_MS = 240;
+const HOLD_REPEAT_MS = 115;
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || !(target instanceof Element)) return false;
@@ -21,7 +23,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 /**
  * Reusable keyboard shortcut hook for chess boards & analysis views.
- * - ArrowLeft / ArrowRight: prev / next move
+ * - ArrowLeft / ArrowRight: prev / next move (smooth paced press-and-hold repeat)
  * - ArrowUp / ArrowDown: start / end (live) position
  * - f / F: flip board
  * - Space: toggle engine (calls preventDefault)
@@ -37,6 +39,42 @@ export function useChessShortcuts(
   useEffect(() => {
     if (!enabled) return;
 
+    let activeHoldKey: 'ArrowLeft' | 'ArrowRight' | null = null;
+    let holdDelayTimer: number | null = null;
+    let holdRepeatTimer: number | null = null;
+
+    const clearHold = () => {
+      activeHoldKey = null;
+      if (holdDelayTimer !== null) {
+        window.clearTimeout(holdDelayTimer);
+        holdDelayTimer = null;
+      }
+      if (holdRepeatTimer !== null) {
+        window.clearInterval(holdRepeatTimer);
+        holdRepeatTimer = null;
+      }
+    };
+
+    const startHold = (key: 'ArrowLeft' | 'ArrowRight') => {
+      if (activeHoldKey === key) return;
+      clearHold();
+      activeHoldKey = key;
+      const invoke = () => {
+        const current = handlersRef.current;
+        if (key === 'ArrowLeft') current.prev?.();
+        else current.next?.();
+      };
+      holdDelayTimer = window.setTimeout(() => {
+        holdDelayTimer = null;
+        if (activeHoldKey !== key) return;
+        invoke();
+        holdRepeatTimer = window.setInterval(() => {
+          if (activeHoldKey !== key) return;
+          invoke();
+        }, HOLD_REPEAT_MS);
+      }, HOLD_DELAY_MS);
+    };
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
@@ -50,13 +88,17 @@ export function useChessShortcuts(
         case 'ArrowLeft':
           if (!hasModifier && current.prev) {
             event.preventDefault();
+            if (event.repeat) return;
             current.prev();
+            startHold('ArrowLeft');
           }
           break;
         case 'ArrowRight':
           if (!hasModifier && current.next) {
             event.preventDefault();
+            if (event.repeat) return;
             current.next();
+            startHold('ArrowRight');
           }
           break;
         case 'ArrowUp':
@@ -94,9 +136,20 @@ export function useChessShortcuts(
       }
     };
 
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === activeHoldKey) {
+        clearHold();
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', clearHold);
     return () => {
+      clearHold();
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', clearHold);
     };
   }, [enabled]);
 }

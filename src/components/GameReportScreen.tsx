@@ -113,7 +113,7 @@ export const GameReportScreen: React.FC<GameReportScreenProps> = ({
     a.href = url;
     a.download = `${gameMeta.white}-vs-${gameMeta.black}-annotated.pgn`.replace(/\s+/g, '_');
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const renderPhaseRow = (

@@ -18,9 +18,10 @@ export type AppScreen =
   | 'online'
   | 'broadcasts'
   | 'about'
-  | 'privacy';
+  | 'privacy'
+  | 'not-found';
 
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type ExplanationLevel = 'beginner' | 'intermediate' | 'advanced';
 

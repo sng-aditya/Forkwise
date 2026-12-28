@@ -91,18 +91,18 @@ function coordinateInk(hex: string): string {
 
 export const CLASSIFICATION_BADGE: Record<
   MoveClassification,
-  { label: string; bg: string; ring: string; title: string }
+  { label: string; bg: string; fg: string; ring: string; title: string }
 > = {
-  brilliant: { label: '!!', bg: '#1baca6', ring: 'rgba(27,172,166,0.45)', title: 'Brilliant' },
-  great: { label: '!', bg: '#4e89c4', ring: 'rgba(78,137,196,0.45)', title: 'Great' },
-  best: { label: '★', bg: '#81b64c', ring: 'rgba(129,182,76,0.42)', title: 'Best' },
-  excellent: { label: '✓', bg: '#96bc4b', ring: 'rgba(150,188,75,0.35)', title: 'Excellent' },
-  good: { label: '✓', bg: '#739f49', ring: 'rgba(115,159,73,0.3)', title: 'Good' },
-  book: { label: 'B', bg: '#a88865', ring: 'rgba(168,136,101,0.35)', title: 'Book' },
-  inaccuracy: { label: '?!', bg: '#56b4e9', ring: 'rgba(86,180,233,0.45)', title: 'Inaccuracy' },
-  mistake: { label: '?', bg: '#e6912c', ring: 'rgba(230,145,44,0.45)', title: 'Mistake' },
-  miss: { label: '✕', bg: '#ff6b5c', ring: 'rgba(255,107,92,0.45)', title: 'Miss' },
-  blunder: { label: '??', bg: '#db3832', ring: 'rgba(219,56,50,0.5)', title: 'Blunder' },
+  brilliant: { label: '!!', bg: '#1baca6', fg: '#111827', ring: 'rgba(27,172,166,0.45)', title: 'Brilliant' },
+  great: { label: '!', bg: '#2563a8', fg: '#ffffff', ring: 'rgba(37,99,168,0.45)', title: 'Great' },
+  best: { label: '★', bg: '#81b64c', fg: '#111827', ring: 'rgba(129,182,76,0.42)', title: 'Best' },
+  excellent: { label: '✓', bg: '#96bc4b', fg: '#111827', ring: 'rgba(150,188,75,0.35)', title: 'Excellent' },
+  good: { label: '✓', bg: '#739f49', fg: '#111827', ring: 'rgba(115,159,73,0.3)', title: 'Good' },
+  book: { label: 'B', bg: '#a88865', fg: '#111827', ring: 'rgba(168,136,101,0.35)', title: 'Book' },
+  inaccuracy: { label: '?!', bg: '#56b4e9', fg: '#111827', ring: 'rgba(86,180,233,0.45)', title: 'Inaccuracy' },
+  mistake: { label: '?', bg: '#e6912c', fg: '#111827', ring: 'rgba(230,145,44,0.45)', title: 'Mistake' },
+  miss: { label: '✕', bg: '#ff6b5c', fg: '#111827', ring: 'rgba(255,107,92,0.45)', title: 'Miss' },
+  blunder: { label: '??', bg: '#b91c1c', fg: '#ffffff', ring: 'rgba(185,28,28,0.5)', title: 'Blunder' },
 };
 
 const renderBadgeGlyph = (cls: MoveClassification, label: string) => {
@@ -175,6 +175,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const boardRef = useRef<HTMLDivElement | null>(null);
   const nextIdRef = useRef(1);
   const promoBackdropDownRef = useRef(false);
+  const promoTriggerRef = useRef<HTMLElement | null>(null);
+  const promoFirstBtnRef = useRef<HTMLButtonElement | null>(null);
   const prevPiecesRef = useRef<Map<Square, TrackedPiece>>(new Map());
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
@@ -212,6 +214,28 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   useEffect(() => {
     if (!showAnnotationTools) setAnnotationMode(false);
   }, [showAnnotationTools]);
+
+  useEffect(() => {
+    if (!pendingPromotion) return;
+    promoTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const raf = window.requestAnimationFrame(() => {
+      promoFirstBtnRef.current?.focus();
+    });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPendingPromotion(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKeyDown, true);
+      promoTriggerRef.current?.focus();
+      promoTriggerRef.current = null;
+    };
+  }, [pendingPromotion]);
 
   const chess = (() => {
     try {
@@ -458,8 +482,52 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const displayRanks = orientation === 'w' ? RANKS : [...RANKS].reverse();
   const displayFiles = orientation === 'w' ? FILES : [...FILES].reverse();
 
-  const handleSquareKey = (event: React.KeyboardEvent, square: Square, _row: number, _col: number) => {
-    // Allow Arrow keys to bubble up to the app so Left/Right always step moves
+  const focusSquareAt = (row: number, col: number) => {
+    const clampedRow = Math.max(0, Math.min(7, row));
+    const clampedCol = Math.max(0, Math.min(7, col));
+    const nextSq = `${displayFiles[clampedCol]}${displayRanks[clampedRow]}` as Square;
+    setFocusSquare(nextSq);
+    const el = boardRef.current?.querySelector<HTMLElement>(`[data-square="${nextSq}"]`);
+    el?.focus();
+  };
+
+  const handleSquareKey = (event: React.KeyboardEvent, square: Square, row: number, col: number) => {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSquareAt(row - 1, col);
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSquareAt(row + 1, col);
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSquareAt(row, col - 1);
+      return;
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSquareAt(row, col + 1);
+      return;
+    }
+    if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSquareAt(event.ctrlKey ? 0 : row, 0);
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      focusSquareAt(event.ctrlKey ? 7 : row, 7);
+      return;
+    }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       event.stopPropagation();
@@ -471,75 +539,119 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         setSelectedSquare(piece && canControlPiece(piece.color) && selectedSquare !== square ? square : null);
       }
     } else if (event.key === 'Escape') {
-      setSelectedSquare(null);
+      if (selectedSquare) {
+        event.stopPropagation();
+        setSelectedSquare(null);
+      }
     }
   };
 
   const activeArrow = hintArrow || bestMoveArrow;
-  const arrowColor = hintArrow ? '#3b82f6' : 'rgba(21, 120, 27, 0.78)';
+  const arrowColor = hintArrow ? 'rgba(59, 130, 246, 0.84)' : 'rgba(21, 128, 61, 0.80)';
 
   const renderArrow = (from: string, to: string, color: string, key: string) => {
     const start = squareToPercent(from, orientation);
     const end = squareToPercent(to, orientation);
     const dx = end.x - start.x;
     const dy = end.y - start.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const shorten = 2.6;
-    const ex = end.x - (dx / len) * shorten;
-    const ey = end.y - (dy / len) * shorten;
-    const markerId = `arrowhead-${key}`;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) return null;
 
-    const knight = (Math.abs(dx) === 12.5 && Math.abs(dy) === 25) ||
-      (Math.abs(dx) === 25 && Math.abs(dy) === 12.5);
-    const elbowX = Math.abs(dx) > Math.abs(dy) ? end.x : start.x;
-    const elbowY = Math.abs(dx) > Math.abs(dy) ? start.y : end.y;
-    const finalDx = knight ? end.x - elbowX : dx;
-    const finalDy = knight ? end.y - elbowY : dy;
-    const finalLen = Math.hypot(finalDx, finalDy) || 1;
-    const pathEndX = knight ? end.x - finalDx / finalLen * shorten : ex;
-    const pathEndY = knight ? end.y - finalDy / finalLen * shorten : ey;
+    // Crisp Lichess/Chess.com unified arrow geometry (zero overlapping seam)
+    const shaftHalf = 1.35;
+    const headHalf = 3.25;
+    const headLen = 5.4;
+    const tipInset = 1.1; // stop cleanly inside the target square
+    const startInset = 1.6; // start slightly off-center for breathing room
+
+    const isKnight =
+      (Math.abs(Math.abs(dx) - 12.5) < 0.5 && Math.abs(Math.abs(dy) - 25) < 0.5) ||
+      (Math.abs(Math.abs(dx) - 25) < 0.5 && Math.abs(Math.abs(dy) - 12.5) < 0.5);
+
+    if (isKnight) {
+      const elbowX = Math.abs(dx) > Math.abs(dy) ? end.x : start.x;
+      const elbowY = Math.abs(dx) > Math.abs(dy) ? start.y : end.y;
+      const segDx = end.x - elbowX;
+      const segDy = end.y - elbowY;
+      const segLen = Math.hypot(segDx, segDy) || 1;
+      const ux = segDx / segLen;
+      const uy = segDy / segLen;
+      const nx = -uy;
+      const ny = ux;
+      const tipX = end.x - ux * tipInset;
+      const tipY = end.y - uy * tipInset;
+      const baseX = tipX - ux * headLen;
+      const baseY = tipY - uy * headLen;
+
+      const s1Dx = elbowX - start.x;
+      const s1Dy = elbowY - start.y;
+      const s1Len = Math.hypot(s1Dx, s1Dy) || 1;
+      const s1x = start.x + (s1Dx / s1Len) * startInset;
+      const s1y = start.y + (s1Dy / s1Len) * startInset;
+
+      return (
+        <g key={key} opacity="0.88">
+          <polyline
+            points={`${s1x},${s1y} ${elbowX},${elbowY} ${baseX},${baseY}`}
+            fill="none"
+            stroke={color}
+            strokeWidth={shaftHalf * 2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polygon
+            points={`${tipX},${tipY} ${baseX + nx * headHalf},${baseY + ny * headHalf} ${baseX - nx * headHalf},${baseY - ny * headHalf}`}
+            fill={color}
+          />
+        </g>
+      );
+    }
+
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+
+    const sx = start.x + ux * startInset;
+    const sy = start.y + uy * startInset;
+    const tipX = end.x - ux * tipInset;
+    const tipY = end.y - uy * tipInset;
+    const baseX = tipX - ux * headLen;
+    const baseY = tipY - uy * headLen;
+
+    const d = [
+      `M ${sx + nx * shaftHalf} ${sy + ny * shaftHalf}`,
+      `L ${baseX + nx * shaftHalf} ${baseY + ny * shaftHalf}`,
+      `L ${baseX + nx * headHalf} ${baseY + ny * headHalf}`,
+      `L ${tipX} ${tipY}`,
+      `L ${baseX - nx * headHalf} ${baseY - ny * headHalf}`,
+      `L ${baseX - nx * shaftHalf} ${baseY - ny * shaftHalf}`,
+      `L ${sx - nx * shaftHalf} ${sy - ny * shaftHalf}`,
+      'Z',
+    ].join(' ');
 
     return (
-      <g key={key}>
-        <defs>
-          <marker
-            id={markerId}
-            markerWidth="3.5"
-            markerHeight="3.5"
-            refX="2.3"
-            refY="1.75"
-            orient="auto"
-          >
-            <polygon points="0 0, 3.5 1.75, 0 3.5" fill={color} opacity="0.9" />
-          </marker>
-        </defs>
-        <polyline
-          points={knight
-            ? `${start.x},${start.y} ${elbowX},${elbowY} ${pathEndX},${pathEndY}`
-            : `${start.x},${start.y} ${pathEndX},${pathEndY}`}
-          fill="none"
-          stroke={color}
-          strokeWidth="2.1"
-          strokeLinecap="butt"
-          strokeLinejoin="round"
-          opacity="0.85"
-          markerEnd={`url(#${markerId})`}
-        />
-      </g>
+      <path
+        key={key}
+        d={d}
+        fill={color}
+        strokeLinejoin="round"
+        style={{ filter: 'drop-shadow(0 1px 1.5px rgba(0,0,0,0.22))' }}
+      />
     );
   };
 
   return (
     <>
     <div
-      className="relative select-none w-full aspect-square max-w-[680px] rounded-md overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-black/40"
+      className="relative select-none w-full aspect-square rounded-md overflow-hidden shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-black/40"
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Square Grid */}
       <div
         ref={boardRef}
-        role="group"
-        aria-label="Chessboard. Use arrow keys to navigate and Enter to select or move."
+        role="grid"
+        aria-label="Chessboard. Use arrow keys, Home, or End to navigate squares, and Enter or Space to select or move."
         className="grid grid-cols-8 grid-rows-8 w-full h-full touch-none"
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -549,86 +661,115 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           setArrowPreview(null);
         }}
       >
-        {displayRanks.map((rank, rIdx) =>
-          displayFiles.map((file, fIdx) => {
-            const sq = `${file}${rank}` as Square;
-            const boardRow = RANKS.indexOf(rank);
-            const boardCol = FILES.indexOf(file);
-            const isLight = (boardRow + boardCol) % 2 === 0;
-            const piece = board[boardRow][boardCol];
+        {displayRanks.map((rank, rIdx) => (
+          <div key={rank} role="row" className="contents">
+            {displayFiles.map((file, fIdx) => {
+              const sq = `${file}${rank}` as Square;
+              const boardRow = RANKS.indexOf(rank);
+              const boardCol = FILES.indexOf(file);
+              const isLight = (boardRow + boardCol) % 2 === 0;
+              const piece = board[boardRow][boardCol];
 
-            const isSelected = selectedSquare === sq;
-            const isLastMove = lastMove && (lastMove.from === sq || lastMove.to === sq);
-            const isLegalTarget = legalTargets.has(sq);
-            const isCaptureTarget = legalTargets.get(sq) === true;
-            const isCheckSquare = inCheck && piece?.type === 'k' && piece.color === turn;
+              const isSelected = selectedSquare === sq;
+              const isLastMove = Boolean(lastMove && (lastMove.from === sq || lastMove.to === sq));
+              const isLegalTarget = legalTargets.has(sq);
+              const isCaptureTarget = legalTargets.get(sq) === true;
+              const isMarked = markedSquares.includes(sq);
+              const isCheckSquare = inCheck && piece?.type === 'k' && piece.color === turn;
 
-            return (
-              <div
-                key={sq}
-                data-square={sq}
-                role="button"
-                tabIndex={interactive && focusSquare === sq ? 0 : -1}
-                aria-label={`${sq}, ${piece ? (piece.color === 'w' ? 'white ' : 'black ') + ({ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }[piece.type]) : 'empty'}${isLegalTarget ? ', legal move' : ''}${isCheckSquare ? ', check' : ''}`}
-                aria-pressed={isSelected}
-                onFocus={() => setFocusSquare(sq)}
-                onKeyDown={e => handleSquareKey(e, sq, rIdx, fIdx)}
-                onPointerDown={(e) => handlePointerDown(e, sq)}
-                style={{ backgroundColor: isLight ? themeColors.light : themeColors.dark }}
-                className="relative flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60"
-              >
-                {isLastMove && (
-                  <div
-                    className="absolute inset-0 pointer-events-none"
-                    style={{ backgroundColor: themeColors.highlight }}
-                  />
-                )}
-                {isSelected && (
-                  <div
-                    className="absolute inset-0 pointer-events-none"
-                    style={{ backgroundColor: themeColors.selected }}
-                  />
-                )}
-                {markedSquares.includes(sq) && (
-                  <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: 'rgba(245, 158, 11, 0.55)' }} />
-                )}
-                {isCheckSquare && (
-                  <div
-                    className="absolute inset-0 pointer-events-none"
-                    style={{
-                      background:
-                        'radial-gradient(circle, rgba(239,68,68,0.88) 0%, rgba(220,38,38,0.45) 55%, transparent 75%)',
-                    }}
-                  />
-                )}
+              const pieceName = piece
+                ? `${piece.color === 'w' ? 'white ' : 'black '}${{ p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }[piece.type]}`
+                : 'empty';
+              const labelParts = [sq, pieceName];
+              if (isSelected) labelParts.push('selected');
+              if (isLastMove) labelParts.push('last move');
+              if (isCaptureTarget) labelParts.push('capture');
+              else if (isLegalTarget) labelParts.push('legal move');
+              if (isMarked) labelParts.push('marked');
+              if (isCheckSquare) labelParts.push('check');
 
-                {fIdx === 0 && (
-                  <span
-                    className="absolute top-0.5 left-1 text-[11px] font-bold leading-none pointer-events-none"
-                    style={{ color: coordinateInk(isLight ? themeColors.light : themeColors.dark) }}
-                  >
-                    {rank}
-                  </span>
-                )}
-                {rIdx === 7 && (
-                  <span
-                    className="absolute bottom-0.5 right-1 text-[11px] font-bold leading-none pointer-events-none"
-                    style={{ color: coordinateInk(isLight ? themeColors.light : themeColors.dark) }}
-                  >
-                    {file}
-                  </span>
-                )}
+              return (
+                <div
+                  key={sq}
+                  data-square={sq}
+                  role="gridcell"
+                  tabIndex={interactive && focusSquare === sq ? 0 : -1}
+                  aria-label={labelParts.join(', ')}
+                  aria-selected={isSelected}
+                  onFocus={() => setFocusSquare(sq)}
+                  onKeyDown={e => handleSquareKey(e, sq, rIdx, fIdx)}
+                  onPointerDown={(e) => handlePointerDown(e, sq)}
+                  style={{ backgroundColor: isLight ? themeColors.light : themeColors.dark }}
+                  className="relative flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400"
+                >
+                  {isLastMove && (
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        backgroundColor: themeColors.highlight,
+                        boxShadow: 'inset 0 0 0 2px rgba(20, 83, 45, 0.5)',
+                      }}
+                    />
+                  )}
+                  {isSelected && (
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        backgroundColor: themeColors.selected,
+                        boxShadow: 'inset 0 0 0 3px rgba(15, 23, 42, 0.72)',
+                      }}
+                    />
+                  )}
+                  {isMarked && (
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        backgroundColor: 'rgba(245, 158, 11, 0.55)',
+                        boxShadow: 'inset 0 0 0 2px rgba(146, 64, 14, 0.75)',
+                      }}
+                    />
+                  )}
+                  {isCheckSquare && (
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(220,38,38,0.88) 0%, rgba(185,28,28,0.48) 55%, transparent 75%)',
+                        boxShadow: 'inset 0 0 0 3px #b91c1c',
+                      }}
+                    />
+                  )}
 
-                {isLegalTarget && !isCaptureTarget && (
-                  <div className="w-[28%] h-[28%] rounded-full bg-black/25 pointer-events-none z-10" />
-                )}
-                {isLegalTarget && isCaptureTarget && (
-                  <div className="absolute inset-[6%] rounded-full border-[5px] border-black/25 pointer-events-none z-10" />
-                )}
-              </div>
-            );
-          })
-        )}
+                  {fIdx === 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0.5 left-1 text-[11px] font-bold leading-none pointer-events-none"
+                      style={{ color: coordinateInk(isLight ? themeColors.light : themeColors.dark) }}
+                    >
+                      {rank}
+                    </span>
+                  )}
+                  {rIdx === 7 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0.5 right-1 text-[11px] font-bold leading-none pointer-events-none"
+                      style={{ color: coordinateInk(isLight ? themeColors.light : themeColors.dark) }}
+                    >
+                      {file}
+                    </span>
+                  )}
+
+                  {isLegalTarget && !isCaptureTarget && (
+                    <div className="w-[30%] h-[30%] rounded-full bg-black/40 ring-1 ring-white/40 pointer-events-none z-10" />
+                  )}
+                  {isLegalTarget && isCaptureTarget && (
+                    <div className="absolute inset-[5%] rounded-full border-[5px] border-black/45 ring-1 ring-inset ring-white/35 pointer-events-none z-10" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </div>
 
       {/* Smooth 60fps Animated Pieces Layer */}
@@ -671,11 +812,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           return (
             <div
               key={`${moveBadge.square}-${moveBadge.classification}`}
-              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center text-[10px] sm:text-[12px] font-black text-white shadow-md"
+              role="img"
+              aria-label={meta.title}
+              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center text-[10px] sm:text-[12px] font-black shadow-md"
               style={{
                 right: `calc(${(7 - col) * 12.5}% + 2px)`,
                 top: `calc(${row * 12.5}% + 2px)`,
                 backgroundColor: meta.bg,
+                color: meta.fg,
                 boxShadow: '0 2px 6px rgba(0,0,0,0.42)',
               }}
               title={meta.title}
@@ -701,7 +845,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         }
         const reasonLower = (gameResult.reason || '').toLowerCase();
         const isResignOrFlag = reasonLower.includes('resign') || reasonLower.includes('time') || reasonLower.includes('flag');
-        const renderKingBadge = (sq: string | null, bg: string, glyph: 'crown' | 'flag' | 'half' | 'hash', title: string) => {
+        const renderKingBadge = (
+          sq: string | null,
+          bg: string,
+          fg: string,
+          glyph: 'crown' | 'flag' | 'half' | 'hash',
+          title: string
+        ) => {
           if (!sq) return null;
           const fi = FILES.indexOf(sq[0]);
           const ri = RANKS.indexOf(sq[1]);
@@ -710,27 +860,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           return (
             <div
               key={`kbadge-${sq}`}
-              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center text-white shadow-md"
+              role="img"
+              aria-label={title}
+              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center shadow-md"
               style={{
                 right: `calc(${(7 - col) * 12.5}% + 2px)`,
                 top: `calc(${row * 12.5}% + 2px)`,
                 backgroundColor: bg,
+                color: fg,
                 boxShadow: '0 2px 6px rgba(0,0,0,0.48)',
               }}
               title={title}
             >
               {glyph === 'flag' ? (
-                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
                   <path d="M5 3v18h2v-7h5l1 2h6V6h-5l-1-2H5z" />
                 </svg>
               ) : glyph === 'crown' ? (
-                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
                   <path d="M3 18h18v2H3v-2zm0-3L2 6l5 4 5-6 5 6 5-4-1 9H3z" />
                 </svg>
               ) : glyph === 'half' ? (
-                <span className="text-[11px] font-black leading-none">½</span>
+                <span aria-hidden="true" className="text-[11px] font-black leading-none">½</span>
               ) : (
-                <span className="text-[12px] font-black leading-none">#</span>
+                <span aria-hidden="true" className="text-[12px] font-black leading-none">#</span>
               )}
             </div>
           );
@@ -738,16 +891,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         if (gameResult.result === '1/2-1/2') {
           return (
             <>
-              {renderKingBadge(wKingSq, '#8a8f98', 'half', 'Draw')}
-              {renderKingBadge(bKingSq, '#8a8f98', 'half', 'Draw')}
+              {renderKingBadge(wKingSq, '#8a8f98', '#111827', 'half', 'Draw')}
+              {renderKingBadge(bKingSq, '#8a8f98', '#111827', 'half', 'Draw')}
             </>
           );
         }
         const whiteWon = gameResult.result === '1-0';
         return (
           <>
-            {renderKingBadge(whiteWon ? wKingSq : bKingSq, '#629924', 'crown', whiteWon ? 'White wins' : 'Black wins')}
-            {renderKingBadge(whiteWon ? bKingSq : wKingSq, '#db3832', isResignOrFlag ? 'flag' : 'hash', isResignOrFlag ? 'Resigned / Flagged' : 'Checkmated')}
+            {renderKingBadge(whiteWon ? wKingSq : bKingSq, '#3f6212', '#ffffff', 'crown', whiteWon ? 'White wins' : 'Black wins')}
+            {renderKingBadge(whiteWon ? bKingSq : wKingSq, '#b91c1c', '#ffffff', isResignOrFlag ? 'flag' : 'hash', isResignOrFlag ? 'Resigned / Flagged' : 'Checkmated')}
           </>
         );
       })()}
@@ -795,14 +948,28 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           }}
         >
           <div
-            className="bg-[#17251e] border border-[#3a5141] rounded-2xl p-5 shadow-2xl flex flex-col items-center gap-4 max-w-sm w-full"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="promotion-dialog-title"
+            className="rounded-2xl p-5 shadow-2xl flex flex-col items-center gap-4 max-w-sm w-full"
+            style={{
+              backgroundColor: 'var(--surface)',
+              border: '1px solid var(--line)',
+              color: 'var(--text)',
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="text-center">
-              <div className="text-xs font-bold uppercase tracking-widest text-[#9bc9a8]">
+              <div
+                id="promotion-dialog-title"
+                className="text-xs font-bold uppercase tracking-widest"
+                style={{ color: 'var(--accent)' }}
+              >
                 Pawn Promotion
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Choose a piece</div>
+              <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
+                Choose a piece
+              </div>
             </div>
             <div className="grid grid-cols-4 gap-2.5 w-full">
               {([
@@ -810,9 +977,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 { p: 'r', label: 'Rook' },
                 { p: 'b', label: 'Bishop' },
                 { p: 'n', label: 'Knight' },
-              ] as const).map(({ p, label }) => (
+              ] as const).map(({ p, label }, idx) => (
                 <button
                   key={p}
+                  ref={idx === 0 ? promoFirstBtnRef : undefined}
+                  type="button"
                   onClick={() => {
                     if (pendingPromotion.premove) {
                       onPremove?.(pendingPromotion.from, pendingPromotion.to, p);
@@ -821,7 +990,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     }
                     setPendingPromotion(null);
                   }}
-                  className="group flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-xl bg-[#213529] hover:bg-[#304b37] border border-[#405746] hover:border-[#a8d58d] transition cursor-pointer"
+                  className="group flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-xl transition cursor-pointer focus-visible:outline-none focus-visible:ring-2"
+                  style={{
+                    backgroundColor: 'var(--surface-inset)',
+                    border: '1px solid var(--line)',
+                    color: 'var(--text)',
+                  }}
                 >
                   <div className="w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center group-hover:scale-110 transition-transform">
                     <ChessPiece
@@ -831,13 +1005,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                       className="w-full h-full"
                     />
                   </div>
-                  <span className="text-[10px] font-semibold text-[#d7e4d4]">{label}</span>
+                  <span className="text-[10px] font-semibold" style={{ color: 'var(--text)' }}>
+                    {label}
+                  </span>
                 </button>
               ))}
             </div>
             <button
+              type="button"
               onClick={() => setPendingPromotion(null)}
-              className="text-xs text-[#9bae9e] hover:text-white px-4 py-1 rounded-lg hover:bg-white/5 transition cursor-pointer"
+              className="text-xs px-4 py-1.5 rounded-lg transition cursor-pointer"
+              style={{ color: 'var(--muted)' }}
             >
               Cancel
             </button>

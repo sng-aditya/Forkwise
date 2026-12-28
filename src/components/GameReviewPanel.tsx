@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -91,7 +91,17 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    };
+  }, []);
 
   const activeAnalyzedMove: AnalyzedMove | undefined =
     summary && currentPly > 0 ? summary.moves[currentPly - 1] : undefined;
@@ -121,16 +131,32 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
   };
 
   const handleCopyPgn = () => {
-    navigator.clipboard.writeText(pgn || fen).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    });
+    if (!navigator.clipboard?.writeText) {
+      setCopyError(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopyError(false), 2200);
+      return;
+    }
+    navigator.clipboard
+      .writeText(pgn || fen)
+      .then(() => {
+        setCopyError(false);
+        setCopied(true);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
+      })
+      .catch(() => {
+        setCopyError(true);
+        if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => setCopyError(false), 2200);
+      });
   };
 
   const handleSave = () => {
     onSaveGame();
     setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 1800);
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => setSavedNotice(false), 1800);
   };
 
   return (
@@ -533,6 +559,11 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                 <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
                 Copied!
               </>
+            ) : copyError ? (
+              <>
+                <Download className="w-3.5 h-3.5" />
+                Copy failed
+              </>
             ) : (
               <>
                 <Download className="w-3.5 h-3.5" />
@@ -548,6 +579,7 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               placeholder="Paste PGN or FEN here..."
+              aria-label="Paste PGN or FEN"
               rows={3}
               className="w-full rounded-lg p-2 text-xs font-mono focus:outline-none"
               style={{

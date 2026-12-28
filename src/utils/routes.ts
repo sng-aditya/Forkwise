@@ -30,9 +30,12 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
   { id: 'privacy', path: '/privacy', label: 'Privacy', group: 'info' },
 ] as const;
 
-export const SCREEN_TO_PATH: Record<AppScreen, string> = Object.fromEntries(
-  ROUTE_REGISTRY.map((entry) => [entry.id, entry.path]),
-) as Record<AppScreen, string>;
+export const SCREEN_TO_PATH: Record<AppScreen, string> = {
+  ...(Object.fromEntries(
+    ROUTE_REGISTRY.map((entry) => [entry.id, entry.path]),
+  ) as Record<Exclude<AppScreen, 'not-found'>, string>),
+  'not-found': '/404',
+};
 
 export const PATH_TO_SCREEN: Record<string, AppScreen> = Object.fromEntries(
   ROUTE_REGISTRY.map((entry) => [entry.path, entry.id]),
@@ -60,7 +63,6 @@ export const DESKTOP_PRIMARY_NAV: readonly NavDestination[] = [
   { id: 'play-setup', label: 'Play' },
   { id: 'analyse', label: 'Analyse' },
   { id: 'library', label: 'Games' },
-  { id: 'analysis', label: 'Workspace' },
   { id: 'openings', label: 'Openings' },
   { id: 'broadcasts', label: 'Broadcasts' },
   { id: 'training', label: 'Puzzles' },
@@ -132,6 +134,53 @@ export function isPositionPath(rawPath: string): boolean {
   return normalizePath(rawPath).startsWith('/position/');
 }
 
+export function isBroadcastPath(rawPath: string): boolean {
+  const p = normalizePath(rawPath);
+  return p === '/broadcasts' || p.startsWith('/broadcasts/') || p === '/broadcast' || p.startsWith('/broadcast/');
+}
+
+export function slugifySegment(text: string): string {
+  return (text || 'tournament')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'tournament';
+}
+
+export function parseBroadcastPath(rawPath: string): {
+  tourSlug?: string;
+  roundId?: string;
+  boardId?: string;
+} {
+  const p = normalizePath(rawPath);
+  const parts = p.split('/').filter(Boolean);
+  if (parts[0] !== 'broadcasts' && parts[0] !== 'broadcast') return {};
+  return {
+    tourSlug: parts[1] ? decodeURIComponent(parts[1]) : undefined,
+    roundId: parts[2] ? decodeURIComponent(parts[2]) : undefined,
+    boardId: parts[3] ? decodeURIComponent(parts[3]) : undefined,
+  };
+}
+
+export function buildBroadcastPath(
+  tourName?: string | null,
+  roundId?: string | null,
+  boardId?: string | null,
+): string {
+  if (!roundId) return '/broadcasts';
+  const slug = slugifySegment(tourName || 'tournament');
+  const base = `/broadcasts/${slug}/${encodeURIComponent(roundId)}`;
+  return boardId ? `${base}/${encodeURIComponent(boardId)}` : base;
+}
+
+export function parseOnlinePathId(rawPath: string): string | null {
+  const parts = normalizePath(rawPath).split('/').filter(Boolean);
+  if (parts[0] === 'play' && parts[1] === 'online' && parts[2]) {
+    return decodeURIComponent(parts[2]);
+  }
+  return null;
+}
+
 export function resolveScreenFromUrl(
   rawPathnameOrUrl?: string,
   hasOnlineId = false,
@@ -158,13 +207,16 @@ export function resolveScreenFromUrl(
 
   if (search) {
     const params = new URLSearchParams(search);
+    if (params.get('game')) return 'online';
     if (params.get('position')) return 'analysis';
   }
 
   const p = normalizePath(pathname);
   if (p.startsWith('/position/')) return 'analysis';
+  if (p.startsWith('/broadcasts/') || p.startsWith('/broadcast/')) return 'broadcasts';
+  if (p.startsWith('/play/online/')) return 'online';
   if (p in ROUTE_ALIASES) return ROUTE_ALIASES[p];
-  return PATH_TO_SCREEN[p] || 'play-setup';
+  return PATH_TO_SCREEN[p] || 'not-found';
 }
 
 export function isRouteActive(
@@ -179,7 +231,13 @@ export function isRouteActive(
       return currentScreen === 'play' || currentScreen === 'play-setup' || currentScreen === 'online';
     }
     if (targetScreen === 'analyse') {
-      return currentScreen === 'analyse' || currentScreen === 'image-analysis';
+      return (
+        currentScreen === 'analyse' ||
+        currentScreen === 'image-analysis' ||
+        currentScreen === 'analysis' ||
+        currentScreen === 'review' ||
+        currentScreen === 'report'
+      );
     }
     if (targetScreen === 'analysis') {
       return currentScreen === 'analysis' || currentScreen === 'review';

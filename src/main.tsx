@@ -5,12 +5,7 @@ import './design-system.css';
 import './visual-refinements.css';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
-
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  });
-}
+import { SwUpdateBanner } from './components/SwUpdateBanner.tsx';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -18,6 +13,7 @@ createRoot(document.getElementById('root')!).render(
       <Suspense fallback={<div role="status" className="fw-loading">Loading Forkwise…</div>}>
         <App />
       </Suspense>
+      <SwUpdateBanner />
     </ErrorBoundary>
   </StrictMode>
 );

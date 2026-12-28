@@ -1,10 +1,5 @@
 import { Chess } from 'chess.js';
-import {
-  createRecognizer,
-  inferCastling,
-  resolveOrientation,
-  type Recognizer,
-} from '@scoriiu/fenshot';
+import type { Recognizer } from '@scoriiu/fenshot';
 import ortWasmMjsUrl from '../assets/ort/ort-wasm-simd-threaded.mjs?url';
 import ortWasmUrl from '../assets/ort/ort-wasm-simd-threaded.wasm?url';
 
@@ -38,27 +33,42 @@ export interface RecognitionProgress {
   percent: number;
 }
 
-let singletonRecognizer: Recognizer | null = null;
+type FenshotModule = typeof import('@scoriiu/fenshot');
 
-function getLocalRecognizer(): Recognizer {
-  if (!singletonRecognizer) {
-    singletonRecognizer = createRecognizer({
-      modelUrl: '/models/chess-tiles-v2.onnx',
-      wasmPaths: {
-        mjs: ortWasmMjsUrl,
-        wasm: ortWasmUrl,
-      },
-    });
+let fenshotModulePromise: Promise<FenshotModule> | null = null;
+let recognizerPromise: Promise<Recognizer> | null = null;
+let warmUpStarted = false;
+
+function loadFenshotModule(): Promise<FenshotModule> {
+  if (!fenshotModulePromise) {
+    fenshotModulePromise = import('@scoriiu/fenshot');
   }
-  return singletonRecognizer;
+  return fenshotModulePromise;
+}
+
+function getLocalRecognizer(): Promise<Recognizer> {
+  if (!recognizerPromise) {
+    recognizerPromise = loadFenshotModule().then(({ createRecognizer }) =>
+      createRecognizer({
+        modelUrl: '/models/chess-tiles-v2.onnx',
+        wasmPaths: {
+          mjs: ortWasmMjsUrl,
+          wasm: ortWasmUrl,
+        },
+      })
+    );
+  }
+  return recognizerPromise;
 }
 
 export function warmUpLocalRecognizer() {
-  try {
-    getLocalRecognizer().warmUp();
-  } catch {
-    // non-fatal
-  }
+  if (warmUpStarted) return;
+  warmUpStarted = true;
+  getLocalRecognizer()
+    .then((recognizer) => recognizer.warmUp())
+    .catch(() => {
+      warmUpStarted = false;
+    });
 }
 
 export function validateChessPosition(fen: string): { valid: boolean; error: string | null } {
@@ -176,6 +186,7 @@ export async function recogniseChessboardFromImage(
           };
           if (data.piece_placement) {
             onProgress({ stage: 'validating_position', label: 'Validating position…', percent: 94 });
+            const { inferCastling } = await loadFenshotModule();
             const castling = inferCastling(data.piece_placement);
             const fullFen = `${data.piece_placement} w ${castling} - 0 1`;
             const val = validateChessPosition(fullFen);
@@ -212,7 +223,10 @@ export async function recogniseChessboardFromImage(
       percent: 52,
     });
     const img = await loadImageElement(imageDataUrl);
-    const recognizer = getLocalRecognizer();
+    const [{ inferCastling, resolveOrientation }, recognizer] = await Promise.all([
+      loadFenshotModule(),
+      getLocalRecognizer(),
+    ]);
     const scan = await recognizer.recognize(img);
 
     if (!scan) {

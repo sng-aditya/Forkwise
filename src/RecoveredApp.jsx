@@ -1,8 +1,10 @@
 import * as v from "react";
 import * as J from "react/jsx-runtime";
 import { Chess as z } from "chess.js";
-import { Bell, Menu, Radio, User, EyeOff as Cn, Lightbulb as Cr, ChevronFirst as K, Users as Ta, Eye as Tn, ChevronRight as an, RotateCw as bi, FolderOpen as cr, ChevronLast as en, Volume2 as eo, FileBarChart as er, Play as fi, Redo2 as gi, Handshake as hr, Flag as ir, ChevronLeft as nn, VolumeX as no, Cpu as pn, GitBranch as q, Settings as ta, BookOpen as vt, Undo2 as ya, Dumbbell as yn, Upload as xa, LineChart as xt, Home as _r } from "lucide-react";
+import { Bell, Menu, Microscope, Radio, User, EyeOff as Cn, Lightbulb as Cr, ChevronFirst as K, Users as Ta, Eye as Tn, ChevronRight as an, RotateCw as bi, FolderOpen as cr, ChevronLast as en, Volume2 as eo, FileBarChart as er, Play as fi, Redo2 as gi, Handshake as hr, Flag as ir, ChevronLeft as nn, VolumeX as no, Cpu as pn, GitBranch as q, Settings as ta, BookOpen as vt, Undo2 as ya, Dumbbell as yn, Upload as xa, LineChart as xt, Home as _r } from "lucide-react";
 import { ExtraNavigation } from "./components/ExtraNavigation";
+import { ConfirmDialog } from "./components/ConfirmDialog";
+import { Toast } from "./components/Toast";
 import { AuthModal as pu } from "./components/AuthModal";
 import { BotAvatar as hu, CHESS_BOTS as mu } from "./components/BotAvatars";
 import { ChessBoard as pl, BOARD_THEMES as sl } from "./components/ChessBoard";
@@ -29,7 +31,7 @@ import { AboutUsPage, PrivacyPolicyPage } from "./components/InfoPages";
 import { gameIdFromUrl } from "./services/onlineGames";
 import { evaluateTimeoutResult } from "./utils/chessRules";
 import { monotonicNow, createChessClock, settleChessClock, completeChessClockMove, pauseChessClock, resumeChessClock } from "./utils/chessClock.mjs";
-import { DESKTOP_PRIMARY_NAV, FOOTER_SECONDARY_NAV, MOBILE_BOTTOM_NAV, isBoardScreen, isPositionPath, isRouteActive, normalizePath, pathForScreen, resolveScreenFromUrl, shouldConfirmAbandon } from "./utils/routes";
+import { DESKTOP_PRIMARY_NAV, FOOTER_SECONDARY_NAV, MOBILE_BOTTOM_NAV, isBoardScreen, isBroadcastPath, isPositionPath, isRouteActive, normalizePath, pathForScreen, resolveScreenFromUrl, shouldConfirmAbandon } from "./utils/routes";
 
 const Y = v.lazy(() => import("./components/AnalyseGameScreen").then(m => ({ default: m.AnalyseGameScreen })));
 const Ed = v.lazy(() => import("./components/TrainingScreen").then(m => ({ default: m.TrainingScreen })));
@@ -55,10 +57,33 @@ export function App() {
 	let [missingPositionId, setMissingPositionId] = v.useState(null);
 	let [endDialogReady, setEndDialogReady] = v.useState(!1);
 	let [mobileDrawer, setMobileDrawer] = v.useState(null);
+	let [settingsOpen, setSettingsOpen] = v.useState(!1);
 	let [pendingNav, setPendingNav] = v.useState(null);
+	let [confirmAction, setConfirmAction] = v.useState(null);
+	let [toast, setToast] = v.useState(null);
+	const showToast = v.useCallback((message, tone = "success") => {
+		setToast({ id: Date.now(), message, tone });
+	}, []);
+	let [systemPrefersLight, setSystemPrefersLight] = v.useState(() => {
+		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+		return window.matchMedia("(prefers-color-scheme: light)").matches;
+	});
+	v.useEffect(() => {
+		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+		const mq = window.matchMedia("(prefers-color-scheme: light)");
+		const onChange = (ev) => setSystemPrefersLight(ev.matches);
+		setSystemPrefersLight(mq.matches);
+		if (mq.addEventListener) mq.addEventListener("change", onChange);
+		else mq.addListener(onChange);
+		return () => {
+			if (mq.removeEventListener) mq.removeEventListener("change", onChange);
+			else mq.removeListener(onChange);
+		};
+	}, []);
 	let [hintsUsed, setHintsUsed] = v.useState(0);
 	let [notifOpen, setNotifOpen] = v.useState(!1);
 	const notifRef = v.useRef(null);
+	const notifBtnRef = v.useRef(null);
 	const tickerRef = v.useRef(null);
 	const boardToolsRef = v.useRef(null);
 	const holdDelayRef = v.useRef(null);
@@ -99,7 +124,34 @@ export function App() {
 		B.current?.destroy(), ft.current?.destroy();
 	}), []);
 	v.useEffect(() => {
-		if (o === "online") return;
+		const SCREEN_LABELS = {
+			"play-setup": "Play",
+			landing: "Home",
+			dashboard: "Dashboard",
+			play: "Live Game",
+			online: "Friend Game",
+			analyse: "Analyse",
+			"image-analysis": "Image Analysis",
+			analysis: "Workspace",
+			review: "Game Review",
+			report: "Game Report",
+			library: "Games",
+			openings: "Openings",
+			broadcasts: "Broadcasts",
+			performance: "Performance",
+			weaknesses: "Weaknesses",
+			training: "Training",
+			puzzles: "Puzzles",
+			settings: "Settings",
+			about: "About",
+			privacy: "Privacy",
+			"not-found": "Not Found"
+		};
+		const label = SCREEN_LABELS[o] || "Play";
+		document.title = `${label} — Forkwise`;
+	}, [o]);
+	v.useEffect(() => {
+		if (o === "online" || o === "not-found") return;
 		const url = new URL(window.location.href);
 		let changed = false;
 		if (url.searchParams.has("game")) {
@@ -113,7 +165,8 @@ export function App() {
 		const desiredPath = pathForScreen(o);
 		const currentPath = normalizePath(url.pathname);
 		const keepPositionPath = o === "analysis" && isPositionPath(currentPath);
-		if ((currentPath !== desiredPath && !keepPositionPath) || changed) {
+		const keepBroadcastPath = o === "broadcasts" && isBroadcastPath(currentPath);
+		if ((currentPath !== desiredPath && !keepPositionPath && !keepBroadcastPath) || changed) {
 			window.history.pushState({ screen: o }, "", desiredPath + url.search + url.hash);
 		}
 	}, [o]);
@@ -159,9 +212,30 @@ export function App() {
 				setNotifOpen(!1);
 			}
 		};
+		const onEscape = (ev) => {
+			if (ev.key !== "Escape") return;
+			const el = boardToolsRef.current;
+			if (el && el.open) {
+				el.open = false;
+				el.querySelector("summary")?.focus();
+				return;
+			}
+			if (notifOpen) {
+				setNotifOpen(!1);
+				notifBtnRef.current?.focus();
+				return;
+			}
+			if (mobileDrawer) {
+				setMobileDrawer(null);
+			}
+		};
 		document.addEventListener("pointerdown", onClickOutside, true);
-		return () => document.removeEventListener("pointerdown", onClickOutside, true);
-	}, []);
+		document.addEventListener("keydown", onEscape);
+		return () => {
+			document.removeEventListener("pointerdown", onClickOutside, true);
+			document.removeEventListener("keydown", onEscape);
+		};
+	}, [notifOpen, mobileDrawer]);
 	const openOnline = (id) => {
 		const url = new URL(window.location.href);
 		url.pathname = pathForScreen("online");
@@ -214,7 +288,19 @@ export function App() {
 		xd.enabled = V.soundEnabled;
 		xd.pack = V.soundPack || "classic";
 	}, [V.soundEnabled, V.soundPack]);
+	v.useEffect(() => {
+		if (!settingsOpen) return;
+		const onEsc = (ev) => {
+			if (ev.key === "Escape") setSettingsOpen(!1);
+		};
+		window.addEventListener("keydown", onEsc);
+		return () => window.removeEventListener("keydown", onEsc);
+	}, [settingsOpen]);
 	const safeNav = (nextScreen) => {
+		if (nextScreen === "settings" && o !== "settings") {
+			setSettingsOpen(!0);
+			return;
+		}
 		if (shouldConfirmAbandon(o, nextScreen, !!I, N.length)) {
 			setPendingNav(nextScreen);
 			return;
@@ -350,22 +436,57 @@ export function App() {
 		Et,
 		U
 	]), v.useEffect(() => {
-		let e = (e) => {
-			e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || document.querySelector(`dialog[open]`) || Et && (e.key === `ArrowLeft` ? (e.preventDefault(), P ? F((e) => e ? {
-				...e,
-				viewPly: Math.max(0, e.viewPly - 1)
-			} : null) : de((e) => Math.max(0, e - 1))) : e.key === `ArrowRight` ? (e.preventDefault(), P ? F((e) => e ? {
-				...e,
-				viewPly: Math.min(e.moves.length, e.viewPly + 1)
-			} : null) : de((e) => Math.min(N.length, e + 1))) : e.key === `ArrowUp` ? (e.preventDefault(), P ? F((e) => e ? {
-				...e,
-				viewPly: 0
-			} : null) : de(0)) : e.key === `ArrowDown` ? (e.preventDefault(), P ? F((e) => e ? {
-				...e,
-				viewPly: e.moves.length
-			} : null) : de(N.length)) : e.key.toLowerCase() === `f` && p((e) => e === `w` ? `b` : `w`));
+		let holdKey = null, delayId = null, repeatId = null;
+		const stopHold = () => {
+			holdKey = null;
+			if (delayId !== null) { window.clearTimeout(delayId); delayId = null; }
+			if (repeatId !== null) { window.clearInterval(repeatId); repeatId = null; }
 		};
-		return window.addEventListener(`keydown`, e), () => window.removeEventListener(`keydown`, e);
+		const step = (key) => {
+			if (key === `ArrowLeft`) {
+				P ? F((v) => v ? { ...v, viewPly: Math.max(0, v.viewPly - 1) } : null) : de((v) => Math.max(0, v - 1));
+			} else {
+				P ? F((v) => v ? { ...v, viewPly: Math.min(v.moves.length, v.viewPly + 1) } : null) : de((v) => Math.min(N.length, v + 1));
+			}
+		};
+		const startHold = (key) => {
+			if (holdKey === key) return;
+			stopHold();
+			holdKey = key;
+			delayId = window.setTimeout(() => {
+				delayId = null;
+				if (holdKey !== key) return;
+				step(key);
+				repeatId = window.setInterval(() => {
+					if (holdKey !== key) return;
+					step(key);
+				}, 115);
+			}, 240);
+		};
+		const e = (ev) => {
+			if (ev.target instanceof HTMLTextAreaElement || ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || document.querySelector(`dialog[open]`) || !Et) return;
+			if (ev.key === `ArrowLeft` || ev.key === `ArrowRight`) {
+				ev.preventDefault();
+				if (ev.repeat) return;
+				step(ev.key);
+				startHold(ev.key);
+			} else if (ev.key === `ArrowUp`) {
+				ev.preventDefault();
+				P ? F((v) => v ? { ...v, viewPly: 0 } : null) : de(0);
+			} else if (ev.key === `ArrowDown`) {
+				ev.preventDefault();
+				P ? F((v) => v ? { ...v, viewPly: v.moves.length } : null) : de(N.length);
+			} else if (ev.key.toLowerCase() === `f`) {
+				p((v) => v === `w` ? `b` : `w`);
+			}
+		};
+		const up = (ev) => { if (ev.key === holdKey) stopHold(); };
+		return window.addEventListener(`keydown`, e), window.addEventListener(`keyup`, up), window.addEventListener(`blur`, stopHold), () => {
+			stopHold();
+			window.removeEventListener(`keydown`, e);
+			window.removeEventListener(`keyup`, up);
+			window.removeEventListener(`blur`, stopHold);
+		};
 	}, [
 		Et,
 		N.length,
@@ -815,18 +936,17 @@ export function App() {
 				}(i)
 			})]
 		});
-	}, ur = (e) => `w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer ${e ? `bg-emerald-600 text-white shadow` : `text-slate-300 hover:text-white hover:bg-slate-800/80`}`, dr = (e) => `flex-1 py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${e ? `text-emerald-400` : `text-slate-400 hover:text-white`}`, fr = V.themeMode === `light`;
+	}, ur = (e) => `w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer ${e ? `bg-emerald-600 text-white shadow` : `text-slate-300 hover:text-white hover:bg-slate-800/80`}`, dr = (e) => `flex-1 py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${e ? `text-emerald-400` : `text-slate-400 hover:text-white`}`, fr = V.themeMode === `light` || (V.themeMode === `system` && systemPrefersLight);
 	return J.jsxs(`div`, {
-		className: `fw-app min-h-screen w-full overflow-x-hidden bg-[#0b1120] text-slate-100 flex ${o === `landing` ? `fw-home-shell` : ``} ${fr ? `forkwise-light` : ``}`,
+		className: `fw-app min-h-[100dvh] w-full overflow-x-hidden bg-[#0b1120] text-slate-100 flex ${o === `landing` ? `fw-home-shell` : ``} ${fr ? `forkwise-light` : ``}`,
 		children: [
 			J.jsx(`a`, {
 				className: `fw-skip-link`,
-				href: `#workspace-content`,
+				href: `#main-content`,
 				children: `Skip to content`
 			}),
 			J.jsxs(`div`, {
 				id: `workspace-content`,
-				tabIndex: -1,
 				className: `flex-1 flex flex-col min-w-0 ${Et ? `h-[100dvh] overflow-hidden lg:h-auto lg:overflow-visible pb-[58px] lg:pb-0` : `pb-16 lg:pb-0`}`,
 				children: [
 					!u && J.jsx(`header`, {
@@ -836,6 +956,7 @@ export function App() {
 							children: [
 								J.jsxs(`button`, {
 									type: `button`,
+									"aria-label": `Forkwise home`,
 									onClick: () => safeNav(`play-setup`),
 									className: `flex items-center gap-2 cursor-pointer shrink-0 rounded-lg focus-visible:outline-none`,
 									children: [J.jsx(`div`, {
@@ -857,7 +978,7 @@ export function App() {
 									"aria-label": `Primary navigation`,
 									className: `hidden lg:flex items-center gap-1 min-w-0`,
 									children: DESKTOP_PRIMARY_NAV.map(({ id, label }) => {
-										const Icon = id === "play-setup" ? fi : id === "analyse" ? xa : id === "library" ? cr : id === "analysis" ? xt : id === "openings" ? vt : id === "broadcasts" ? Radio : id === "training" ? yn : ta;
+										const Icon = id === "play-setup" ? fi : id === "analyse" ? Microscope : id === "library" ? cr : id === "analysis" ? xt : id === "openings" ? vt : id === "broadcasts" ? Radio : id === "training" ? yn : ta;
 										const active = isRouteActive(o, id, "desktop");
 										return J.jsxs(`button`, {
 											type: `button`,
@@ -873,7 +994,7 @@ export function App() {
 									children: [Et && J.jsxs(`details`, {
 										ref: boardToolsRef,
 										className: `fw-board-tools`,
-										children: [J.jsxs(`summary`, { children: [J.jsx(ta, { className: `w-4 h-4`, "aria-hidden": `true` }), ` Board tools`] }), J.jsxs(`div`, {
+										children: [J.jsxs(`summary`, { "aria-label": `Board tools`, children: [J.jsx(ta, { className: `w-4 h-4`, "aria-hidden": `true` }), ` Board tools`] }), J.jsxs(`div`, {
 											className: `fw-board-tools-panel`,
 											children: [
 												J.jsxs(`label`, { children: [`Piece style`, J.jsx(`select`, {
@@ -971,6 +1092,7 @@ export function App() {
 										className: `relative`,
 										children: [
 											J.jsx(`button`, {
+												ref: notifBtnRef,
 												type: `button`,
 												"aria-label": `Notifications`,
 												"aria-expanded": notifOpen,
@@ -979,6 +1101,8 @@ export function App() {
 												children: J.jsx(Bell, { className: `w-4 h-4`, "aria-hidden": `true` })
 											}),
 											notifOpen && J.jsxs(`div`, {
+												role: `region`,
+												"aria-label": `Notifications`,
 												className: `fw-account-panel right-0 top-11 w-72 p-3`,
 												children: [
 													J.jsxs(`div`, {
@@ -1009,6 +1133,11 @@ export function App() {
 						className: `fixed top-3 right-3 z-40 px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-xs text-slate-200 flex items-center gap-1.5 shadow-lg cursor-pointer`,
 						children: [J.jsx(Tn, { className: `w-3.5 h-3.5` }), `Exit Zen`]
 					}),
+					J.jsxs(`main`, {
+						id: `main-content`,
+						tabIndex: -1,
+						className: `flex-1 flex flex-col min-w-0 focus:outline-none`,
+						children: [
 					J.jsxs(v.Suspense, {
 						fallback: ROUTE_FALLBACK,
 						children: [
@@ -1129,7 +1258,7 @@ export function App() {
 						},
 						onReanalyze: () => fn()
 					}),
-					Et && J.jsxs(`main`, {
+					Et && J.jsxs(`div`, {
 						className: `fw-board-stage flex-1 min-h-0 max-w-[1360px] w-full mx-auto px-0.5 py-1 lg:px-4 lg:py-5 flex flex-col justify-center lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start`,
 						children: [J.jsx(`div`, {
 							className: `${u ? `lg:col-span-12` : `lg:col-span-7`} w-full flex justify-center`,
@@ -1243,6 +1372,9 @@ export function App() {
 								]
 							})
 						}), !u && J.jsxs(`div`, {
+							role: mobileDrawer ? `dialog` : undefined,
+							"aria-modal": mobileDrawer ? `true` : undefined,
+							"aria-label": mobileDrawer ? (mobileDrawer === `options` ? `Game Options` : mobileDrawer === `review` ? `Game Review` : mobileDrawer === `engine` ? `Engine Analysis` : `Moves and Controls`) : undefined,
 							className: `${mobileDrawer ? `fixed inset-x-0 bottom-[58px] z-50 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-slate-950 p-3 shadow-2xl` : `hidden`} lg:static lg:inset-auto lg:z-auto lg:max-h-none lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:flex lg:col-span-5 flex-col gap-3`,
 							children: [
 								mobileDrawer && J.jsxs(`div`, {
@@ -1267,15 +1399,16 @@ export function App() {
 										}, `opt-undo`),
 										!I && J.jsxs(`button`, {
 											onClick: () => {
-												L(`Draw by Agreement`), se((e) => ({ ...e, result: `1/2-1/2` })), xd.playGameEnd(!1), setMobileDrawer(null);
+												setMobileDrawer(null);
+												setConfirmAction(`draw`);
 											},
 											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-amber-300 flex items-center gap-2 cursor-pointer`,
 											children: [J.jsx(hr, { className: `w-4 h-4` }), `Offer Draw`]
 										}, `opt-draw`),
 										!I && N.length > 0 && J.jsxs(`button`, {
 											onClick: () => {
-												let e = (c === `ai` ? S : Ct.turn()) === `w` ? `b` : `w`;
-												L(`${e === `w` ? `White` : `Black`} wins by resignation`), se((t) => ({ ...t, result: e === `w` ? `1-0` : `0-1` })), xd.playGameEnd(!1), setMobileDrawer(null);
+												setMobileDrawer(null);
+												setConfirmAction(`resign`);
 											},
 											className: `w-full py-2.5 px-3 rounded-xl bg-red-900/40 hover:bg-red-900/60 border border-red-500/30 text-sm font-semibold text-red-300 flex items-center gap-2 cursor-pointer`,
 											children: [J.jsx(ir, { className: `w-4 h-4` }), `Resign Game`]
@@ -1302,7 +1435,7 @@ export function App() {
 											children: [J.jsx(pn, { className: `w-4 h-4` }), `Engine: ${me ? `On` : `Off`}`]
 										}, `aopt-eng`),
 										J.jsxs(`button`, {
-											onClick: () => { setMobileDrawer(null); dn(); },
+											onClick: () => { setMobileDrawer(null); dn(); showToast("Game saved to library."); },
 											disabled: N.length === 0,
 											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-sm font-semibold text-slate-200 flex items-center gap-2 cursor-pointer`,
 											children: [J.jsx(cr, { className: `w-4 h-4` }), `Save Game`]
@@ -1313,7 +1446,7 @@ export function App() {
 											children: [J.jsx(xa, { className: `w-4 h-4` }), `Import PGN / FEN`]
 										}, `aopt-import`),
 										J.jsxs(`button`, {
-											onClick: () => { setMobileDrawer(null); tn("analysis"); },
+											onClick: () => { setMobileDrawer(null); setConfirmAction(`reset-board`); },
 											className: `w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-slate-200 flex items-center gap-2 cursor-pointer`,
 											children: [J.jsx(fi, { className: `w-4 h-4` }), `Reset Board`]
 										}, `aopt-reset`)
@@ -1330,28 +1463,17 @@ export function App() {
 											className: `flex flex-wrap items-center gap-2`,
 											children: [
 												J.jsxs(`button`, {
-													onClick: () => o === `play` ? s("play-setup") : tn("analysis"),
+													onClick: () => o === `play` ? s("play-setup") : setConfirmAction(`reset-board`),
 													className: `px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer`,
 													children: [J.jsx(fi, { className: `w-3.5 h-3.5` }), o === `play` ? `New Game` : `Reset Board`]
 												}),
 												o === `play` && c === `pvp` && !I && J.jsxs(`button`, {
-													onClick: () => {
-														L(`Draw by Agreement`), se((e) => ({
-															...e,
-															result: `1/2-1/2`
-														})), xd.playGameEnd(!1);
-													},
+													onClick: () => setConfirmAction(`draw`),
 													className: `px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1 cursor-pointer`,
 													children: [J.jsx(hr, { className: `w-3.5 h-3.5` }), `Draw`]
 												}),
 												o === `play` && !I && N.length > 0 && J.jsxs(`button`, {
-													onClick: () => {
-														let e = (c === `ai` ? S : Ct.turn()) === `w` ? `b` : `w`;
-														L(`${e === `w` ? `White` : `Black`} wins by resignation`), se((t) => ({
-															...t,
-															result: e === `w` ? `1-0` : `0-1`
-														})), xd.playGameEnd(!1);
-													},
+													onClick: () => setConfirmAction(`resign`),
 													className: `px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-900/60 text-xs font-medium text-red-300 flex items-center gap-1 cursor-pointer ml-auto`,
 													children: [J.jsx(ir, { className: `w-3.5 h-3.5` }), `Resign`]
 												}),
@@ -1486,40 +1608,48 @@ export function App() {
 											className: `flex items-center gap-1 shrink-0`,
 											children: [
 												J.jsx(`button`, {
+													type: `button`,
+													"aria-label": `Start position`,
 													onClick: () => P ? F({
 														...P,
 														viewPly: 0
 													}) : de(0),
 													disabled: bt === 0,
 													className: `p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer`,
-													children: J.jsx(K, { className: `w-3.5 h-3.5` })
+													children: J.jsx(K, { className: `w-3.5 h-3.5`, "aria-hidden": `true` })
 												}),
 												J.jsx(`button`, {
+													type: `button`,
+													"aria-label": `Previous move`,
 													onClick: () => P ? F({
 														...P,
 														viewPly: Math.max(0, P.viewPly - 1)
 													}) : de((e) => Math.max(0, e - 1)),
 													disabled: bt === 0,
 													className: `p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer`,
-													children: J.jsx(nn, { className: `w-3.5 h-3.5` })
+													children: J.jsx(nn, { className: `w-3.5 h-3.5`, "aria-hidden": `true` })
 												}),
 												J.jsx(`button`, {
+													type: `button`,
+													"aria-label": `Next move`,
 													onClick: () => P ? F({
 														...P,
 														viewPly: Math.min(P.moves.length, P.viewPly + 1)
 													}) : de((e) => Math.min(N.length, e + 1)),
 													disabled: bt === U.length,
 													className: `p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer`,
-													children: J.jsx(an, { className: `w-3.5 h-3.5` })
+													children: J.jsx(an, { className: `w-3.5 h-3.5`, "aria-hidden": `true` })
 												}),
 												J.jsx(`button`, {
+													type: `button`,
+													"aria-label": `Latest move`,
 													onClick: () => P ? F({
 														...P,
 														viewPly: P.moves.length
 													}) : de(N.length),
 													disabled: bt === U.length,
 													className: `p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 cursor-pointer`,
-													children: J.jsx(en, { className: `w-3.5 h-3.5` })
+													children: J.jsx(en, { className: `w-3.5 h-3.5`, "aria-hidden": `true` })
 												})
 											]
 										})]
@@ -1590,6 +1720,55 @@ export function App() {
 					}),
 					o === "about" && J.jsx(AboutUsPage, { onBack: () => safeNav("play-setup") }),
 					o === "privacy" && J.jsx(PrivacyPolicyPage, { onBack: () => safeNav("play-setup") }),
+					o === "not-found" && J.jsxs("div", {
+						className: "flex-1 flex items-center justify-center p-6",
+						children: [
+							J.jsxs("section", {
+								"aria-labelledby": "not-found-title",
+								className: "w-full max-w-md bg-slate-900 border border-white/10 rounded-2xl p-6 sm:p-8 shadow-xl text-center flex flex-col items-center gap-4",
+								children: [
+									J.jsx("span", {
+										className: "text-xs font-bold uppercase tracking-widest text-[var(--accent)]",
+										children: "404 · Page Not Found"
+									}),
+									J.jsx("h1", {
+										id: "not-found-title",
+										className: "text-2xl font-bold text-white m-0",
+										children: "We couldn’t find that page"
+									}),
+									J.jsxs("p", {
+										className: "text-sm text-slate-300 m-0 break-all",
+										children: [
+											"No route matches ",
+											J.jsx("code", {
+												className: "font-mono text-xs px-1.5 py-0.5 rounded bg-slate-950 border border-white/10 text-white",
+												children: typeof window !== "undefined" ? window.location.pathname : ""
+											}),
+											"."
+										]
+									}),
+									J.jsxs("div", {
+										className: "flex flex-wrap justify-center gap-2 pt-1 w-full",
+										children: [
+											J.jsx("button", {
+												type: "button",
+												onClick: () => safeNav("play-setup"),
+												className: "min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold cursor-pointer",
+												children: "Go to Play"
+											}),
+											J.jsx("button", {
+												type: "button",
+												onClick: () => safeNav("analyse"),
+												className: "min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-100 text-sm font-semibold cursor-pointer",
+												children: "Analyse a Game"
+											})
+										]
+									})
+								]
+							})
+						]
+					}),
+					] }),
 					!u && J.jsxs("footer", {
 						className: `hidden lg:flex mt-auto border-t border-[var(--line)] bg-[var(--surface-inset)] px-6 py-3.5 flex-wrap items-center justify-between gap-3 text-xs text-slate-400`,
 						children: [
@@ -1696,17 +1875,25 @@ export function App() {
 				}
 			}),
 			ct && J.jsx(`div`, {
+				role: `dialog`,
+				"aria-modal": `true`,
+				"aria-labelledby": `analysis-progress-title`,
 				className: `fixed inset-0 z-[80] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4`,
 				children: J.jsxs(`div`, {
 					className: `w-full max-w-xs bg-slate-900 border border-white/15 rounded-2xl p-6 shadow-2xl flex flex-col items-center gap-3 text-center`,
 					children: [
-						J.jsx(pn, { className: `w-8 h-8 text-emerald-400 animate-pulse` }),
-						J.jsx(`h3`, { className: `text-base font-bold text-white`, children: `Analysing Game…` }),
+						J.jsx(pn, { className: `w-8 h-8 text-emerald-400 animate-pulse`, "aria-hidden": `true` }),
+						J.jsx(`h3`, { id: `analysis-progress-title`, className: `text-base font-bold text-white`, children: `Analysing Game…` }),
 						J.jsxs(`p`, {
 							className: `text-xs text-slate-300 font-mono`,
 							children: [`Position ${ut.done} / ${ut.total}`]
 						}),
 						J.jsx(`div`, {
+							role: `progressbar`,
+							"aria-label": `Analysis progress`,
+							"aria-valuemin": 0,
+							"aria-valuemax": 100,
+							"aria-valuenow": ut.total > 0 ? Math.min(100, Math.round((ut.done / ut.total) * 100)) : 0,
 							className: `w-full h-2 bg-slate-800 rounded-full overflow-hidden mt-1`,
 							children: J.jsx(`div`, {
 								className: `h-full bg-emerald-500 transition-all duration-200`,
@@ -1720,36 +1907,96 @@ export function App() {
 					]
 				})
 			}),
-			pendingNav && J.jsx(`div`, {
-				className: `fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4`,
-				children: J.jsxs(`div`, {
-					className: `w-full max-w-sm bg-slate-900 border border-white/15 rounded-2xl p-5 shadow-2xl flex flex-col gap-3`,
+			J.jsx(ConfirmDialog, {
+				open: Boolean(pendingNav),
+				title: `Abandon current game?`,
+				description: `A match is currently in progress. Leaving this page will abandon your game.`,
+				confirmLabel: `Abandon Game`,
+				cancelLabel: `Keep Playing`,
+				variant: `destructive`,
+				onCancel: () => setPendingNav(null),
+				onConfirm: () => {
+					const dest = pendingNav;
+					setPendingNav(null);
+					if (dest === "analysis") l("analysis");
+					if (dest) s(dest);
+				}
+			}),
+			J.jsx(ConfirmDialog, {
+				open: confirmAction !== null,
+				title: confirmAction === "resign" ? `Resign this game?` : confirmAction === "draw" ? `End game as a draw?` : `Reset board?`,
+				description: confirmAction === "resign"
+					? `Your opponent will be awarded the win.`
+					: confirmAction === "draw"
+					? `The current game will end by agreement as a draw (1/2-1/2).`
+					: `This will clear the current moves and reset the board to the starting position.`,
+				confirmLabel: confirmAction === "resign" ? `Resign` : confirmAction === "draw" ? `End as Draw` : `Reset Board`,
+				cancelLabel: `Cancel`,
+				variant: confirmAction === "resign" || confirmAction === "reset-board" ? `destructive` : `default`,
+				onCancel: () => setConfirmAction(null),
+				onConfirm: () => {
+					const action = confirmAction;
+					setConfirmAction(null);
+					if (action === "resign") {
+						let winner = (c === `ai` ? S : Ct.turn()) === `w` ? `b` : `w`;
+						L(`${winner === `w` ? `White` : `Black`} wins by resignation`);
+						se((t) => ({ ...t, result: winner === `w` ? `1-0` : `0-1` }));
+						xd.playGameEnd(!1);
+					} else if (action === "draw") {
+						L(`Draw by Agreement`);
+						se((e) => ({ ...e, result: `1/2-1/2` }));
+						xd.playGameEnd(!1);
+					} else if (action === "reset-board") {
+						tn("analysis");
+						showToast("Board reset to starting position.");
+					}
+				}
+			}),
+			settingsOpen && J.jsx("div", {
+				className: "fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-6",
+				onClick: (ev) => { if (ev.target === ev.currentTarget) setSettingsOpen(!1); },
+				children: J.jsxs("div", {
+					role: "dialog",
+					"aria-modal": "true",
+					"aria-labelledby": "settings-modal-title",
+					className: "relative w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl border overflow-hidden shadow-2xl",
+					style: { backgroundColor: "var(--page)", borderColor: "var(--line)" },
 					children: [
-						J.jsx(`h3`, { className: `text-base font-bold text-white`, children: `Abandon current game?` }),
-						J.jsx(`p`, { className: `text-xs text-slate-300 leading-relaxed`, children: `A match is currently in progress. Leaving this page will abandon your game.` }),
-						J.jsxs(`div`, {
-							className: `grid grid-cols-2 gap-2 pt-1`,
+						J.jsxs("div", {
+							className: "flex items-center justify-between gap-3 px-4 py-3 border-b shrink-0",
+							style: { backgroundColor: "var(--surface)", borderColor: "var(--line)" },
 							children: [
-								J.jsx(`button`, {
-									onClick: () => setPendingNav(null),
-									className: `py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer`,
-									children: `Keep Playing`
+								J.jsx("h2", {
+									id: "settings-modal-title",
+									className: "text-base font-bold",
+									style: { color: "var(--text)" },
+									children: "Settings"
 								}),
-								J.jsx(`button`, {
-									onClick: () => {
-										const dest = pendingNav;
-										setPendingNav(null);
-										if (dest === "analysis") l("analysis");
-										s(dest);
-									},
-									className: `py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer`,
-									children: `Abandon Game`
+								J.jsx("button", {
+									type: "button",
+									onClick: () => setSettingsOpen(!1),
+									"aria-label": "Close settings",
+									className: "fw-compact-btn w-8 h-8 flex items-center justify-center rounded-lg border text-sm font-bold cursor-pointer transition",
+									style: { backgroundColor: "var(--surface-inset)", borderColor: "var(--line)", color: "var(--text)" },
+									children: "✕"
 								})
 							]
+						}),
+						J.jsx("div", {
+							className: "flex-1 overflow-y-auto",
+							children: J.jsx(v.Suspense, {
+								fallback: ROUTE_FALLBACK,
+								children: J.jsx(bd, {
+									preferences: V,
+									onUpdatePreferences: _t,
+									onNavigate: (dest) => { setSettingsOpen(!1); safeNav(dest); }
+								})
+							})
 						})
 					]
 				})
 			}),
+			J.jsx(Toast, { toast, onDismiss: () => setToast(null) }),
 			i && J.jsx(pu, {
 				onClose: () => a(!1),
 				onSuccess: yt,

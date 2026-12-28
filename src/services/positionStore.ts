@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type PositionVisibility = 'public' | 'unlisted' | 'private';
 
@@ -27,9 +27,10 @@ const supabaseAnonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY || '';
 
 let supabaseClient: SupabaseClient | null = null;
 
-function getSupabaseClient(): SupabaseClient | null {
+async function getSupabaseClient(): Promise<SupabaseClient | null> {
   if (!supabaseUrl || !supabaseAnonKey) return null;
   if (!supabaseClient) {
+    const { createClient } = await import('@supabase/supabase-js');
     supabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
@@ -108,7 +109,7 @@ export async function saveSharedPositionAsync(
   // Persist immediately in localStorage so sharing works offline and instantaneously.
   cacheLocalPosition(record);
 
-  const client = getSupabaseClient();
+  const client = await getSupabaseClient();
   if (!client || record.visibility === 'private') {
     return record;
   }
@@ -149,7 +150,7 @@ export async function loadSharedPositionAsync(
   const local = getSharedPositionById(positionId);
   if (local) return local;
 
-  const client = getSupabaseClient();
+  const client = await getSupabaseClient();
   if (!client || !positionId) return null;
 
   try {

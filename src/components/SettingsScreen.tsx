@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Cpu, RotateCcw, Sliders } from 'lucide-react';
-import type { AppScreen, BoardTheme, PieceTheme, SoundPack, UserPreferences } from '../types/chess';
+import { Cpu, Monitor, Moon, RotateCcw, Sliders, Sun } from 'lucide-react';
+import type { AppScreen, BoardTheme, PieceTheme, SoundPack, ThemeMode, UserPreferences } from '../types/chess';
 import {
   DEFAULT_CLASSIFICATION_RULES,
   DEFAULT_ENGINE_CONFIG,
@@ -8,6 +8,8 @@ import {
 import { PIECE_THEMES, ChessPiece } from '../utils/chessPieces';
 import { SOUND_PACKS, previewSoundEvent, soundEngine, type SoundPreviewEvent } from '../utils/sound';
 import { BOARD_THEMES } from './ChessBoard';
+import { ConfirmDialog } from './ConfirmDialog';
+import { Toast, type ToastMessage } from './Toast';
 
 interface SettingsScreenProps {
   preferences: UserPreferences;
@@ -22,6 +24,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 }) => {
   const { engineConfig, classificationRules } = preferences;
   const [section, setSection] = useState<'appearance' | 'engine' | 'rules'>('appearance');
+  const [confirmReset, setConfirmReset] = useState<'appearance' | 'engine' | 'rules' | null>(null);
+  const [inaccHint, setInaccHint] = useState<string | null>(null);
+  const [mistakeHint, setMistakeHint] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const showToast = (message: string, tone: ToastMessage['tone'] = 'success') => {
+    setToast({ id: Date.now(), message, tone });
+  };
 
   const updateEngine = (patch: Partial<typeof engineConfig>) => {
     onUpdatePreferences({
@@ -51,6 +61,49 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Board & Appearance */}
       {section === 'appearance' && <div className="w-full min-w-0 bg-slate-900/80 border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+        <div className="flex flex-col gap-2 pb-3 border-b border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-white">Theme</h3>
+              <span className="text-[11px] text-slate-400">
+                Follow your device setting or choose light or dark mode.
+              </span>
+            </div>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Theme mode"
+            className="grid grid-cols-3 gap-2 max-w-sm"
+          >
+            {(
+              [
+                ['system', 'System', Monitor],
+                ['light', 'Light', Sun],
+                ['dark', 'Dark', Moon],
+              ] as Array<[ThemeMode, string, React.ComponentType<{ className?: string }>]>
+            ).map(([mode, label, Icon]) => {
+              const active = preferences.themeMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onUpdatePreferences({ ...preferences, themeMode: mode })}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                    active
+                      ? 'bg-emerald-600 text-white border-emerald-500'
+                      : 'bg-slate-950/60 border-white/10 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-white">Board, Pieces & Audio</h3>
@@ -60,20 +113,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => {
-              soundEngine.pack = 'classic';
-              onUpdatePreferences({
-                ...preferences,
-                boardTheme: 'classic',
-                pieceTheme: 'cburnett',
-                soundPack: 'classic',
-                soundEnabled: true,
-                defaultOrientation: 'w',
-              });
-            }}
+            onClick={() => setConfirmReset('appearance')}
             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             Reset to Default
           </button>
         </div>
@@ -253,10 +296,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             Stockfish WASM Engine Settings
           </h3>
           <button
-            onClick={() => updateEngine(DEFAULT_ENGINE_CONFIG)}
+            type="button"
+            onClick={() => setConfirmReset('engine')}
             className="text-xs text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             Reset Defaults
           </button>
         </div>
@@ -357,10 +401,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => updateRules(DEFAULT_CLASSIFICATION_RULES)}
+                onClick={() => setConfirmReset('rules')}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-1.5 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 Reset to Lichess Defaults
               </button>
             </div>
@@ -373,15 +417,26 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   step="0.01"
                   min="0.02"
                   max="0.40"
+                  aria-describedby={inaccHint ? 'inacc-clamp-hint' : undefined}
                   value={classificationRules.inaccuracyMaxLoss}
                   onChange={(e) => {
                     const nextInacc = Number(e.target.value);
-                    if (!Number.isFinite(nextInacc)) return;
+                    if (!Number.isFinite(nextInacc)) {
+                      setInaccHint('Enter a valid number between 0.02 and 0.40.');
+                      return;
+                    }
                     const clamped = Math.max(0.02, Math.min(0.4, nextInacc));
                     const nextMistake =
                       classificationRules.mistakeMaxLoss <= clamped
                         ? Number(Math.min(0.6, clamped + 0.05).toFixed(2))
                         : classificationRules.mistakeMaxLoss;
+                    if (clamped !== nextInacc) {
+                      setInaccHint(`Clamped to ${clamped.toFixed(2)} (allowed range: 0.02–0.40).`);
+                    } else if (nextMistake !== classificationRules.mistakeMaxLoss) {
+                      setInaccHint(`Mistake threshold adjusted to ${nextMistake.toFixed(2)} to stay above Inaccuracy.`);
+                    } else {
+                      setInaccHint(null);
+                    }
                     updateRules({
                       inaccuracyMaxLoss: clamped,
                       mistakeMaxLoss: nextMistake,
@@ -389,6 +444,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   }}
                   className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
                 />
+                {inaccHint && (
+                  <span id="inacc-clamp-hint" role="alert" className="text-[11px] text-amber-300 font-medium">
+                    {inaccHint}
+                  </span>
+                )}
                 <span className="text-[10px] text-slate-500">Default: {defaultInacc.toFixed(2)} (10%)</span>
               </label>
 
@@ -399,16 +459,30 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   step="0.01"
                   min="0.05"
                   max="0.60"
+                  aria-describedby={mistakeHint ? 'mistake-clamp-hint' : undefined}
                   value={classificationRules.mistakeMaxLoss}
                   onChange={(e) => {
                     const nextMistake = Number(e.target.value);
-                    if (!Number.isFinite(nextMistake)) return;
-                    const minAllowed = Math.max(0.05, classificationRules.inaccuracyMaxLoss + 0.01);
+                    if (!Number.isFinite(nextMistake)) {
+                      setMistakeHint('Enter a valid number between 0.05 and 0.60.');
+                      return;
+                    }
+                    const minAllowed = Number(Math.max(0.05, classificationRules.inaccuracyMaxLoss + 0.01).toFixed(2));
                     const clamped = Math.max(minAllowed, Math.min(0.6, nextMistake));
+                    if (clamped !== nextMistake) {
+                      setMistakeHint(`Clamped to ${clamped.toFixed(2)} (allowed range: ${minAllowed.toFixed(2)}–0.60).`);
+                    } else {
+                      setMistakeHint(null);
+                    }
                     updateRules({ mistakeMaxLoss: clamped });
                   }}
                   className="bg-slate-950 border border-white/15 rounded-lg px-2.5 py-1.5 text-white font-mono"
                 />
+                {mistakeHint && (
+                  <span id="mistake-clamp-hint" role="alert" className="text-[11px] text-amber-300 font-medium">
+                    {mistakeHint}
+                  </span>
+                )}
                 <span className="text-[10px] text-slate-500">Default: {defaultMistake.toFixed(2)} (20%)</span>
               </label>
 
@@ -445,6 +519,52 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </button>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmReset !== null}
+        title={
+          confirmReset === 'appearance'
+            ? 'Reset appearance to defaults?'
+            : confirmReset === 'engine'
+            ? 'Reset engine settings?'
+            : 'Reset classification rules?'
+        }
+        description={
+          confirmReset === 'appearance'
+            ? 'This restores board theme, piece style, sound pack, and default orientation.'
+            : confirmReset === 'engine'
+            ? 'This restores Stockfish depth, MultiPV, move time, and hash size to defaults.'
+            : 'This restores all winning-chances (ΔWC) thresholds to Lichess defaults.'
+        }
+        confirmLabel="Reset Defaults"
+        cancelLabel="Cancel"
+        variant="destructive"
+        onCancel={() => setConfirmReset(null)}
+        onConfirm={() => {
+          const target = confirmReset;
+          setConfirmReset(null);
+          if (target === 'appearance') {
+            soundEngine.pack = 'classic';
+            onUpdatePreferences({
+              ...preferences,
+              boardTheme: 'classic',
+              pieceTheme: 'cburnett',
+              soundPack: 'classic',
+              soundEnabled: true,
+              defaultOrientation: 'w',
+            });
+            showToast('Appearance reset to defaults.');
+          } else if (target === 'engine') {
+            updateEngine(DEFAULT_ENGINE_CONFIG);
+            showToast('Engine settings reset to defaults.');
+          } else if (target === 'rules') {
+            setInaccHint(null);
+            setMistakeHint(null);
+            updateRules(DEFAULT_CLASSIFICATION_RULES);
+            showToast('Classification rules reset to Lichess defaults.');
+          }
+        }}
+      />
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 };
