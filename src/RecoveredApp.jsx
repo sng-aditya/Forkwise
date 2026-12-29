@@ -2025,7 +2025,7 @@ export function App() {
 						disabled: (o === `play` && (!!I || hintsRemaining <= 0)) || w,
 						className: dr(!1),
 						title: hintLimit === 0 ? `No hints vs Advanced bot` : hintLimit !== Infinity ? `${hintsRemaining}/${hintLimit} hints remaining` : `Show best move`,
-						children: [J.jsx(Cr, { className: `w-5 h-5`, "aria-hidden": `true` }), hintLimit !== Infinity ? `${hintsRemaining}/${hintLimit}` : `Best`]
+						children: [J.jsx(Cr, { className: `w-5 h-5`, "aria-hidden": `true` }), hintLimit !== Infinity ? `Best ${hintsRemaining}/${hintLimit}` : `Best`]
 					}, `b-best`),
 					J.jsxs(`button`, {
 						onPointerDown: () => startHold(() => P ? F((cur) => cur ? { ...cur, viewPly: Math.min(cur.moves.length, cur.viewPly + 1) } : null) : de((e) => Math.min(N.length, e + 1))),

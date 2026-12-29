@@ -3356,30 +3356,30 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     return (
       <div className="w-full max-w-[1240px] min-w-0 mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col gap-4 overflow-x-hidden">
         <div
-          className="w-full max-w-full min-w-0 overflow-hidden flex flex-wrap items-center justify-between gap-3 border rounded-2xl p-4"
+          className="w-full max-w-full min-w-0 overflow-hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border rounded-2xl p-3.5 sm:p-4"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
         >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="flex items-start sm:items-center gap-3 min-w-0 sm:flex-1">
             <TourImage
               src={roundDetail?.round?.image || selected.round.image || selected.tour.image}
               alt={selected.tour.name}
-              className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[var(--line)] bg-[var(--surface-inset)]"
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover shrink-0 border border-[var(--line)] bg-[var(--surface-inset)]"
               fallback={
                 <div
-                  className="w-12 h-12 rounded-xl shrink-0 border flex items-center justify-center"
+                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl shrink-0 border flex items-center justify-center"
                   style={{
                     backgroundColor: 'var(--accent-soft)',
                     borderColor: 'var(--line)',
                     color: 'var(--accent)',
                   }}
                 >
-                  <Trophy className="w-5 h-5" />
+                  <Trophy className="w-5 h-5" aria-hidden="true" />
                 </div>
               }
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg font-bold truncate" style={{ color: 'var(--text)' }}>
+                <h1 className="text-base sm:text-lg font-bold leading-snug break-words" style={{ color: 'var(--text)' }}>
                   {selected.tour.name}
                 </h1>
                 {ongoing && (
@@ -3392,25 +3392,25 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   </span>
                 )}
               </div>
-              <p className="text-xs mt-0.5 font-medium" style={{ color: 'var(--accent)' }}>
+              <p className="text-xs mt-1 font-medium leading-relaxed" style={{ color: 'var(--accent)' }}>
                 {selected.round.name}
                 {selected.tour.info?.tc ? ` · ${selected.tour.info.tc}` : ''}
                 {selected.tour.info?.location ? ` · ${selected.tour.info.location}` : ''}
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0">
             <button
               type="button"
               onClick={manualRefreshRound}
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               style={{
                 backgroundColor: 'var(--surface-raised)',
                 borderColor: 'var(--line)',
                 color: 'var(--text)',
               }}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingRound ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingRound ? 'animate-spin' : ''}`} aria-hidden="true" />
               Refresh
             </button>
             <button
@@ -3425,7 +3425,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                 setTourRounds([]);
                 setSelectedPlayer(null);
               }}
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+              className="flex-1 sm:flex-initial justify-center px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap"
               style={{
                 backgroundColor: 'var(--surface-raised)',
                 borderColor: 'var(--line)',

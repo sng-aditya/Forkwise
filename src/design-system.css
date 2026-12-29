@@ -649,10 +649,9 @@
   .fw-online-active .fw-online-side.is-open { display: grid; }
 }
 @media (max-width: 480px) {
-  .fw-play-setup > div:first-child > .inline-flex { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 4px; }
-  .fw-play-setup > div:first-child > .inline-flex button { padding-inline: 5px; justify-content: center; text-align: center; }
-  .fw-play-setup > div:first-child > .inline-flex button svg { display: none; }
-  .fw-play-setup .grid.grid-cols-2 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fw-play-setup > div:first-child > .inline-flex { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 4px; }
+  .fw-play-setup > div:first-child > .inline-flex button { padding-inline: 8px; justify-content: center; text-align: center; }
+  .fw-play-setup .grid.grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 600px) {
   .fw-online-active .fw-online-heading { justify-content: flex-end; }

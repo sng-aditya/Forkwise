@@ -224,6 +224,8 @@ body,
 }
 
 .fw-app .fw-setup-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   background: var(--surface-inset) !important;
   border-color: var(--line) !important;
   border-radius: var(--radius-panel);
