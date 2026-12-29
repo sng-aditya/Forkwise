@@ -366,6 +366,7 @@ export class StockfishEngine {
         if (mySeq === this.requestSeq) {
           this.lastError = 'Timed out analyzing position.';
           this.isBusy = false;
+          this.requestWorkerStop();
         }
         finish();
       }, Math.max(SEARCH_TIMEOUT_MS, movetimeMs > 0 ? movetimeMs + 10000 : 60000));
@@ -455,7 +456,7 @@ export class StockfishEngine {
       const mateScore = loser === 'w' ? -10000 : 10000;
       return {
         scoreCp: mateScore,
-        scoreMate: loser === 'w' ? -1 : 1,
+        scoreMate: 0,
         bestMoveUci: '',
         secondScoreCp: null,
         principalVariation: [],

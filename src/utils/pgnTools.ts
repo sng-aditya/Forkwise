@@ -101,8 +101,8 @@ export function splitMultiPgn(raw: string): string[] {
   const trimmed = normalizePgnText(raw);
   if (!trimmed) return [];
 
-  // Split whenever a new [Event "..."] header block starts after blank lines or moves
-  const blocks = trimmed.split(/(?=\[Event\s+")/g).map((b) => b.trim()).filter(Boolean);
+  // Split whenever a new [Event "..."] header block starts at the beginning of a line
+  const blocks = trimmed.split(/(?=^\[Event\s+")/gm).map((b) => b.trim()).filter(Boolean);
   return blocks.length > 0 ? blocks : [trimmed];
 }
 
@@ -212,50 +212,87 @@ export function parseMultiplePgns(rawText: string): {
   return { games, failedCount };
 }
 
-export function exportAnnotatedPgn(params: {
-  white: string;
-  black: string;
-  event: string;
-  date: string;
-  result: string;
-  eco: string;
-  openingName: string;
+export interface PgnHeaderMetadata {
+  event?: string;
+  site?: string;
+  date?: string;
+  round?: string;
+  white?: string;
+  black?: string;
+  whiteElo?: string | number;
+  blackElo?: string | number;
+  result?: string;
+  eco?: string;
+  openingName?: string;
+  opening?: string;
+  timeControl?: string;
   initialFen?: string;
-  moves: MoveRecord[];
   analyzedMoves?: AnalyzedMove[];
-}): string {
-  const {
-    white,
-    black,
-    event,
-    date,
-    result,
-    eco,
-    openingName,
-    initialFen,
-    moves,
-    analyzedMoves,
-  } = params;
+}
+
+function normalizePgnDate(rawDate?: string): string {
+  const trimmed = (rawDate || '').trim();
+  if (!trimmed) {
+    const now = new Date().toISOString().slice(0, 10);
+    return now.replace(/-/g, '.');
+  }
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoMatch) {
+    return `${isoMatch[1]}.${isoMatch[2]}.${isoMatch[3]}`;
+  }
+  return trimmed;
+}
+
+function normalizePgnResult(rawResult?: string): string {
+  const trimmed = (rawResult || '').trim();
+  if (trimmed === '1-0' || trimmed === '0-1' || trimmed === '1/2-1/2' || trimmed === '*') {
+    return trimmed;
+  }
+  return '*';
+}
+
+export function buildAnnotatedPgn(
+  moves: MoveRecord[],
+  headers: PgnHeaderMetadata = {},
+): string {
   const standardFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   const sanitize = (s: string) => s.replace(/["\r\n]/g, ' ').trim();
   const sanitizeComment = (s: string) => s.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
 
+  const event = sanitize(headers.event || 'Casual Game') || 'Casual Game';
+  const site = sanitize(headers.site || 'Forkwise') || 'Forkwise';
+  const date = sanitize(normalizePgnDate(headers.date));
+  const round = sanitize(headers.round || '?') || '?';
+  const white = sanitize(headers.white || 'White') || 'White';
+  const black = sanitize(headers.black || 'Black') || 'Black';
+  const result = normalizePgnResult(headers.result);
+  const openingName = sanitize(headers.openingName || headers.opening || '');
+  const eco = sanitize(headers.eco || '');
+  const timeControl = sanitize(headers.timeControl || '');
+  const whiteElo = headers.whiteElo !== undefined && headers.whiteElo !== null ? sanitize(String(headers.whiteElo)) : '';
+  const blackElo = headers.blackElo !== undefined && headers.blackElo !== null ? sanitize(String(headers.blackElo)) : '';
+
   const headerLines = [
-    `[Event "${sanitize(event)}"]`,
-    `[Date "${sanitize(date)}"]`,
-    `[White "${sanitize(white)}"]`,
-    `[Black "${sanitize(black)}"]`,
-    `[Result "${sanitize(result)}"]`,
-    `[ECO "${sanitize(eco)}"]`,
-    `[Opening "${sanitize(openingName)}"]`,
+    `[Event "${event}"]`,
+    `[Site "${site}"]`,
+    `[Date "${date}"]`,
+    `[Round "${round}"]`,
+    `[White "${white}"]`,
+    `[Black "${black}"]`,
   ];
-  if (initialFen && initialFen !== standardFen) {
+  if (whiteElo) headerLines.push(`[WhiteElo "${whiteElo}"]`);
+  if (blackElo) headerLines.push(`[BlackElo "${blackElo}"]`);
+  headerLines.push(`[Result "${result}"]`);
+  if (eco) headerLines.push(`[ECO "${eco}"]`);
+  if (openingName) headerLines.push(`[Opening "${openingName}"]`);
+  if (timeControl) headerLines.push(`[TimeControl "${timeControl}"]`);
+  if (headers.initialFen && headers.initialFen !== standardFen) {
     headerLines.push('[SetUp "1"]');
-    headerLines.push(`[FEN "${sanitize(initialFen)}"]`);
+    headerLines.push(`[FEN "${sanitize(headers.initialFen)}"]`);
   }
-  const headers = headerLines.join('\n');
 
   const tokens: string[] = [];
+  const analyzedMoves = headers.analyzedMoves;
   for (let i = 0; i < moves.length; i++) {
     const m = moves[i];
     const am = analyzedMoves?.[i];
@@ -276,6 +313,27 @@ export function exportAnnotatedPgn(params: {
     }
   }
 
-  tokens.push(result || '*');
-  return `${headers}\n\n${tokens.join(' ')}\n`;
+  tokens.push(result);
+  return `${headerLines.join('\n')}\n\n${tokens.join(' ')}\n`;
+}
+
+export function exportAnnotatedPgn(params: {
+  white: string;
+  black: string;
+  event: string;
+  date: string;
+  result: string;
+  eco: string;
+  openingName: string;
+  site?: string;
+  round?: string;
+  whiteElo?: string | number;
+  blackElo?: string | number;
+  timeControl?: string;
+  initialFen?: string;
+  moves: MoveRecord[];
+  analyzedMoves?: AnalyzedMove[];
+}): string {
+  const { moves, ...headers } = params;
+  return buildAnnotatedPgn(moves, headers);
 }

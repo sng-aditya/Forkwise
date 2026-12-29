@@ -262,6 +262,7 @@ class ChessSoundEngine {
   }
 
   playCheck() {
+    if (!this.canPlayStepSound()) return;
     const pMult = this.pack === 'studio' ? 1.12 : this.pack === 'soft' ? 0.9 : 1.0;
     const vMult = this.pack === 'soft' ? 0.72 : this.pack === 'studio' ? 1.0 : 0.95;
 

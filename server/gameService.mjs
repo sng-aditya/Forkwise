@@ -26,13 +26,33 @@ const replay = game => {
   for (const move of game.moves) chess.move(move);
   return chess;
 };
-function settleClock(game, now) {
+function hasInsufficientMaterialForColor(chess, color) {
+  const pieces = [];
+  for (const row of chess.board()) {
+    for (const sq of row) {
+      if (sq && sq.color === color && sq.type !== 'k') pieces.push(sq);
+    }
+  }
+  if (pieces.length === 0) return true;
+  if (pieces.length === 1 && (pieces[0].type === 'n' || pieces[0].type === 'b')) return true;
+  if (pieces.length === 2 && pieces.every(p => p.type === 'n')) return true;
+  return false;
+}
+function settleClock(game, now, chessInstance) {
   if (game.status !== 'active' || !game.initialSeconds || !game.runningSince) return;
-  const turn = replay(game).turn();
+  const chess = chessInstance || replay(game);
+  const turn = chess.turn();
   const elapsed = Math.max(0, now - game.runningSince);
   game.clocks[turn] = Math.max(0, game.clocks[turn] - elapsed);
   game.runningSince = now;
-  if (game.clocks[turn] === 0) finish(game, other(turn), 'Time expired');
+  if (game.clocks[turn] === 0) {
+    const opp = other(turn);
+    if (hasInsufficientMaterialForColor(chess, opp)) {
+      finish(game, null, 'Draw — Timeout vs Insufficient Material');
+    } else {
+      finish(game, opp, 'Time expired');
+    }
+  }
 }
 function finish(game, winner, reason) {
   game.status = 'finished';
@@ -41,13 +61,14 @@ function finish(game, winner, reason) {
   game.runningSince = null;
   game.drawOffer = null;
 }
-function publicGame(game, sessionToken) {
+function publicGame(game, sessionToken, chessInstance) {
+  const chess = chessInstance || replay(game);
   const seat = typeof sessionToken === 'string'
     ? ['w', 'b'].find(c => safeTokenEquals(game.players[c]?.token, sessionToken)) || null : null;
   return {
     id: game.id, number: game.number, status: game.status, seat,
     players: { w: game.players.w?.name || null, b: game.players.b?.name || null },
-    moves: game.moves, fen: replay(game).fen(), turn: replay(game).turn(),
+    moves: game.moves, fen: chess.fen(), turn: chess.turn(),
     initialSeconds: game.initialSeconds, incrementSeconds: game.incrementSeconds,
     clocks: game.clocks, runningSince: game.runningSince, serverNow: Date.now(),
     result: game.result, reason: game.reason, drawOffer: game.drawOffer,
@@ -69,7 +90,7 @@ export function createGameHandler(store) {
     } catch {
       return reply({ error: 'Invalid request.' }, 400);
     }
-    if (rawBody.length > MAX_REQUEST_BYTES) return reply({ error: 'Request too large.' }, 413);
+    if (Buffer.byteLength(rawBody, 'utf8') > MAX_REQUEST_BYTES) return reply({ error: 'Request too large.' }, 413);
     let input;
     try { input = JSON.parse(rawBody); } catch { return reply({ error: 'Invalid request.' }, 400); }
     if (!input || typeof input !== 'object' || Array.isArray(input)) return reply({ error: 'Invalid request.' }, 400);
@@ -104,14 +125,15 @@ export function createGameHandler(store) {
         const previousStatus = game.status;
         const seat = typeof input.sessionToken === 'string'
           ? ['w', 'b'].find(c => safeTokenEquals(game.players[c]?.token, input.sessionToken)) || null : null;
-        settleClock(game, now);
+        const chess = replay(game);
+        settleClock(game, now, chess);
         if (input.action === 'state') {
           if (previousStatus !== game.status && !await store.put(game.id, game, entry.version)) continue;
           // Return the projected clock without writing on every poll.
-          return reply({ game: publicGame(game, input.sessionToken) });
+          return reply({ game: publicGame(game, input.sessionToken, chess) });
         }
         if (input.action === 'join') {
-          if (seat) return reply({ game: publicGame(game, input.sessionToken), sessionToken: input.sessionToken });
+          if (seat) return reply({ game: publicGame(game, input.sessionToken, chess), sessionToken: input.sessionToken });
           if (game.status !== 'waiting') return reply({ error: 'Both seats are already taken.' }, 409);
           const name = nameOf(input.name);
           if (!name) return reply({ error: 'Enter your name to join.' }, 400);
@@ -121,7 +143,7 @@ export function createGameHandler(store) {
           game.status = 'active';
           game.runningSince = now;
           if (!await store.put(game.id, game, entry.version)) continue;
-          return reply({ game: publicGame(game, sessionToken), sessionToken });
+          return reply({ game: publicGame(game, sessionToken, chess), sessionToken });
         }
         if (!seat) return reply({ error: 'Join this game first.' }, 403);
         if (input.action === 'rematch' && game.status === 'finished') {
@@ -133,18 +155,19 @@ export function createGameHandler(store) {
             game.clocks = { w: game.initialSeconds * 1000, b: game.initialSeconds * 1000 };
             game.status = 'active'; game.result = '*'; game.reason = null;
             game.runningSince = now; game.drawOffer = null; game.rematchRequests = [];
+            if (!await store.put(game.id, game, entry.version)) continue;
+            return reply({ game: publicGame(game, input.sessionToken, new Chess()) });
           }
         } else {
           if (game.status !== 'active') {
             if (previousStatus !== game.status && !await store.put(game.id, game, entry.version)) continue;
-            return reply({ error: 'This game has ended.', game: publicGame(game, input.sessionToken) }, 409);
+            return reply({ error: 'This game has ended.', game: publicGame(game, input.sessionToken, chess) }, 409);
           }
           if (input.action === 'move') {
-            const chess = replay(game);
             if (chess.turn() !== seat) return reply({ error: 'Wait for your turn.' }, 409);
             let move;
             try {
-              if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(input.uci || '')) throw new Error();
+              if (typeof input.uci !== 'string' || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(input.uci)) throw new Error();
               move = chess.move({ from: input.uci.slice(0, 2), to: input.uci.slice(2, 4), promotion: input.uci[4] || 'q' });
             } catch { return reply({ error: 'That move is not legal.' }, 400); }
             game.moves.push(move.san);
@@ -163,7 +186,7 @@ export function createGameHandler(store) {
           else return reply({ error: 'That action is unavailable.' }, 400);
         }
         if (!await store.put(game.id, game, entry.version)) continue;
-        return reply({ game: publicGame(game, input.sessionToken) });
+        return reply({ game: publicGame(game, input.sessionToken, chess) });
       }
       return reply({ error: 'Game changed. Please try again.' }, 409);
     } catch {

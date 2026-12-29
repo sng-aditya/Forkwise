@@ -495,6 +495,7 @@ export async function runFullGameAnalysis(
   const totalPositions = moves.length + 1;
   const fens = [moves[0].fenBefore, ...moves.map((m) => m.fenAfter)];
 
+  const evalFailedIndices = new Set<number>();
   try {
     for (let i = 0; i < fens.length; i++) {
       if (isCancelled()) {
@@ -512,7 +513,8 @@ export async function runFullGameAnalysis(
           engine.stop();
           return null;
         }
-        // Fallback so a single stalled/failed position never hangs the entire review.
+        // Mark failed position so we never fabricate a false blunder from a 0 cp fallback.
+        evalFailedIndices.add(i);
         res = {
           scoreCp: 0,
           scoreMate: null,
@@ -557,6 +559,7 @@ export async function runFullGameAnalysis(
     const m = moves[i];
     const before = evals[i];
     const after = evals[i + 1];
+    const moveEvalUnavailable = evalFailedIndices.has(i) || evalFailedIndices.has(i + 1);
 
     const epBeforeWhite = cpToExpectedPoints(before.scoreCp);
     const epAfterWhite = cpToExpectedPoints(after.scoreCp);
@@ -613,25 +616,27 @@ export async function runFullGameAnalysis(
       rules
     );
 
-    if (m.color === 'w') {
-      whiteCounts[primary]++;
-      whiteAccs.push(accuracy);
-      whiteWinPcts.push(epBeforeMover * 100);
-      whiteCpLosses.push(Math.min(1000, cpLoss));
-    } else {
-      blackCounts[primary]++;
-      blackAccs.push(accuracy);
-      blackWinPcts.push(epBeforeMover * 100);
-      blackCpLosses.push(Math.min(1000, cpLoss));
-    }
+    if (!moveEvalUnavailable) {
+      if (m.color === 'w') {
+        whiteCounts[primary]++;
+        whiteAccs.push(accuracy);
+        whiteWinPcts.push(epBeforeMover * 100);
+        whiteCpLosses.push(Math.min(1000, cpLoss));
+      } else {
+        blackCounts[primary]++;
+        blackAccs.push(accuracy);
+        blackWinPcts.push(epBeforeMover * 100);
+        blackCpLosses.push(Math.min(1000, cpLoss));
+      }
 
-    // Phase bucketing
-    const nonPawns = countNonPawnPieces(m.fenBefore);
-    const phase =
-      nonPawns <= 6 ? 'endgame' : m.ply <= openingLimitPly ? 'opening' : 'middlegame';
-    phaseAcc[phase].count++;
-    if (m.color === 'w') phaseAcc[phase].w.push(accuracy);
-    else phaseAcc[phase].b.push(accuracy);
+      // Phase bucketing
+      const nonPawns = countNonPawnPieces(m.fenBefore);
+      const phase =
+        nonPawns <= 6 ? 'endgame' : m.ply <= openingLimitPly ? 'opening' : 'middlegame';
+      phaseAcc[phase].count++;
+      if (m.color === 'w') phaseAcc[phase].w.push(accuracy);
+      else phaseAcc[phase].b.push(accuracy);
+    }
 
     analyzedMoves.push({
       gameId,
