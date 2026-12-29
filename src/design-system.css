@@ -19,18 +19,20 @@
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .fw-app.forkwise-light {
-  --page: #f2f4f0;
+  --page: #f0f2ef;
   --surface: #ffffff;
-  --surface-raised: #e8ede6;
-  --surface-inset: #f4f6f2;
-  --line: #cbd4c8;
-  --text: #202b22;
-  --muted: #536257;
-  --subtle: #647266;
-  --accent: #44683b;
-  --accent-hover: #36562e;
-  --on-accent: #fff;
-  --accent-soft: #e1ecd9;
+  --surface-raised: #e6ebe4;
+  --surface-inset: #e9ede8;
+  --line: #adb7b0;
+  --line-strong: #87948b;
+  --text: #18201a;
+  --muted: #434e46;
+  --subtle: #56625a;
+  --accent: #2f5e2c;
+  --accent-hover: #244b22;
+  --on-accent: #ffffff;
+  --accent-soft: #d9ebd5;
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 4%);
 }
 .fw-app aside, .fw-app header, .fw-app .mobile-bottom-nav {
   background: var(--surface-inset) !important;

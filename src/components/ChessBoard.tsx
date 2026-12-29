@@ -141,6 +141,7 @@ interface ChessBoardProps {
   queuedPremove?: { from: string; to: string } | null;
   onPremove?: (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => void;
   showAnnotationTools?: boolean;
+  scrollFriendly?: boolean;
   moveBadge?: { square: string; classification: MoveClassification } | null;
   gameResult?: { result: string; reason?: string | null } | null;
   onMove: (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => boolean;
@@ -168,6 +169,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   queuedPremove,
   onPremove,
   showAnnotationTools = false,
+  scrollFriendly = false,
   moveBadge,
   gameResult,
   onMove,
@@ -429,6 +431,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
     if (piece && canControlPiece(piece.color)) {
       setSelectedSquare(sq);
+      if (scrollFriendly && e.pointerType === 'touch') return;
       const rect = boardRef.current?.getBoundingClientRect();
       const sqSize = rect ? rect.width / 8 : 64;
       setDragState({
@@ -652,7 +655,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         ref={boardRef}
         role="grid"
         aria-label="Chessboard. Use arrow keys, Home, or End to navigate squares, and Enter or Space to select or move."
-        className="grid grid-cols-8 grid-rows-8 w-full h-full touch-none"
+        className={`grid grid-cols-8 grid-rows-8 w-full h-full ${scrollFriendly ? 'touch-pan-y' : 'touch-none'}`}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={() => {

@@ -18,7 +18,11 @@ const INIT_TIMEOUT_MS = 15000;
 const DRAIN_TIMEOUT_MS = 2000;
 const CLOUD_EVAL_TIMEOUT_MS = 900;
 const SEARCH_TIMEOUT_MS = 30000;
-const EVAL_ONCE_TIMEOUT_MS = 45000;
+const EVAL_ONCE_TIMEOUT_MS = 7500;
+const UCI_ELO_MIN = 1320;
+const UCI_ELO_MAX = 3190;
+const FULL_STRENGTH_MIN_ELO = 3000;
+const ADVANCED_MIN_ELO = 1900;
 
 export class StockfishEngine {
   private worker: Worker | null = null;
@@ -172,14 +176,7 @@ export class StockfishEngine {
     this.worker?.postMessage(cmd);
   }
 
-  stop() {
-    this.requestSeq++;
-    if (this.cloudAbortController) {
-      this.cloudAbortController.abort();
-      this.cloudAbortController = null;
-    }
-    // Settle cancelled callers immediately, including when the worker emits no more info.
-    Array.from(this.listeners).forEach((fn) => fn('__cancel__'));
+  private requestWorkerStop() {
     if (this.worker && this.isBusy) {
       this.resolveDrain();
       this.drainPromise = new Promise<void>((resolve) => {
@@ -191,6 +188,17 @@ export class StockfishEngine {
       this.send('stop');
       this.isBusy = false;
     }
+  }
+
+  stop() {
+    this.requestSeq++;
+    if (this.cloudAbortController) {
+      this.cloudAbortController.abort();
+      this.cloudAbortController = null;
+    }
+    // Settle cancelled callers immediately, including when the worker emits no more info.
+    Array.from(this.listeners).forEach((fn) => fn('__cancel__'));
+    this.requestWorkerStop();
   }
 
   private async beginSearch(): Promise<number | null> {
@@ -223,7 +231,9 @@ export class StockfishEngine {
     if (mySeq === null) return '';
 
     return new Promise<string>((resolve) => {
-      const useMultiPv = targetElo < 950;
+      // Beginner / sub-1150 Elo uses MultiPV 3 for a light controlled inaccuracy mix.
+      // Intermediate (1500), Master (2300), and Stockfish MAX (3500+) always use MultiPV 1 with zero random moves.
+      const useMultiPv = targetElo < 1150;
       const candidates: string[] = [];
       let settled = false;
 
@@ -238,9 +248,9 @@ export class StockfishEngine {
       const timeoutId = setTimeout(() => {
         if (mySeq === this.requestSeq) {
           this.lastError = 'Timed out waiting for Stockfish bestmove.';
-          this.isBusy = false;
+          this.requestWorkerStop();
         }
-        finish('');
+        finish(candidates[0] || '');
       }, SEARCH_TIMEOUT_MS);
 
       const handler: MessageHandler = (line) => {
@@ -257,17 +267,30 @@ export class StockfishEngine {
         }
         if (line.startsWith('bestmove ')) {
           this.isBusy = false;
-          const best = line.split(/\s+/)[1];
+          const rawBest = line.split(/\s+/)[1];
+          const best = rawBest && rawBest !== '(none)' ? rawBest : candidates[0] || '';
 
           if (useMultiPv && candidates.length > 1) {
             const roll = Math.random();
-            if (targetElo < 650 && roll < 0.45 && candidates[2]) {
-              finish(candidates[2]);
-              return;
-            }
-            if (roll < 0.3 && candidates[1]) {
-              finish(candidates[1]);
-              return;
+            if (targetElo < 650) {
+              if (roll < 0.45 && candidates[2]) {
+                finish(candidates[2]);
+                return;
+              }
+              if (roll < 0.75 && candidates[1]) {
+                finish(candidates[1]);
+                return;
+              }
+            } else {
+              // Genuine ~1000 casual play: mostly best/2nd-best with light inaccuracies.
+              if (roll < 0.06 && candidates[2]) {
+                finish(candidates[2]);
+                return;
+              }
+              if (roll < 0.28 && candidates[1]) {
+                finish(candidates[1]);
+                return;
+              }
             }
           }
           finish(best);
@@ -277,23 +300,32 @@ export class StockfishEngine {
       this.listeners.add(handler);
       this.isBusy = true;
 
-      if (targetElo >= 2800) {
+      if (targetElo >= FULL_STRENGTH_MIN_ELO) {
         this.send('setoption name UCI_LimitStrength value false');
         this.send('setoption name Skill Level value 20');
         this.send('setoption name MultiPV value 1');
         this.send(`position fen ${fen}`);
-        this.send('go movetime 850');
-      } else if (targetElo >= 1320) {
+        this.send('go depth 18 movetime 1800');
+      } else if (targetElo >= ADVANCED_MIN_ELO) {
+        const clampedElo = Math.max(UCI_ELO_MIN, Math.min(UCI_ELO_MAX, Math.round(targetElo)));
         this.send('setoption name UCI_LimitStrength value true');
-        this.send(`setoption name UCI_Elo value ${Math.round(targetElo)}`);
+        this.send(`setoption name UCI_Elo value ${clampedElo}`);
         this.send('setoption name MultiPV value 1');
         this.send(`position fen ${fen}`);
-        this.send(`go movetime ${targetElo < 1700 ? 400 : 650}`);
+        this.send('go depth 15 movetime 1200');
+      } else if (targetElo >= UCI_ELO_MIN) {
+        const clampedElo = Math.max(UCI_ELO_MIN, Math.min(UCI_ELO_MAX, Math.round(targetElo)));
+        this.send('setoption name UCI_LimitStrength value true');
+        this.send(`setoption name UCI_Elo value ${clampedElo}`);
+        this.send('setoption name MultiPV value 1');
+        this.send(`position fen ${fen}`);
+        this.send('go depth 11 movetime 650');
       } else {
-        const skill = Math.max(0, Math.min(6, Math.round(((targetElo - 400) / 920) * 6)));
-        const depth = targetElo < 700 ? 2 : targetElo < 1050 ? 3 : 5;
-        this.send('setoption name UCI_LimitStrength value false');
-        this.send(`setoption name Skill Level value ${skill}`);
+        // Stockfish 19's UCI_Elo floor is 1320; combine it with shallow depth and
+        // light controlled MultiPV mixing to approximate genuine ~1000 strength.
+        const depth = targetElo < 700 ? 2 : targetElo < 900 ? 3 : 5;
+        this.send('setoption name UCI_LimitStrength value true');
+        this.send(`setoption name UCI_Elo value ${UCI_ELO_MIN}`);
         this.send(`setoption name MultiPV value ${useMultiPv ? 3 : 1}`);
         this.send(`position fen ${fen}`);
         this.send(`go depth ${depth}`);
@@ -511,10 +543,15 @@ export class StockfishEngine {
         resolve(result);
       };
 
+      const effectiveTimeoutMs =
+        movetimeMs > 0
+          ? Math.min(EVAL_ONCE_TIMEOUT_MS, movetimeMs + 3000)
+          : EVAL_ONCE_TIMEOUT_MS;
+
       const timeoutId = setTimeout(() => {
         if (mySeq === this.requestSeq) {
           this.lastError = 'Timed out evaluating position.';
-          this.isBusy = false;
+          this.requestWorkerStop();
         }
         finish({
           scoreCp: lastCp,
@@ -525,7 +562,7 @@ export class StockfishEngine {
           depth: reachedDepth,
           timeMs: Math.round(performance.now() - startedAt),
         });
-      }, Math.max(EVAL_ONCE_TIMEOUT_MS, movetimeMs > 0 ? movetimeMs + 10000 : EVAL_ONCE_TIMEOUT_MS));
+      }, effectiveTimeoutMs);
 
       const handler: MessageHandler = (line) => {
         if (mySeq !== this.requestSeq || line === '__cancel__' || line === '__error__') {

@@ -72,14 +72,123 @@ export interface BroadcastTour {
   info?: BroadcastTourInfo;
   tier?: number;
   url?: string;
+  image?: string;
+  description?: string;
 }
 
 export interface BroadcastRound {
   id: string;
   name: string;
+  slug?: string;
   ongoing?: boolean;
   finished?: boolean;
   startsAt?: number;
+  image?: string;
+}
+
+export interface BroadcastTourDetail {
+  id: string;
+  name: string;
+  description?: string;
+  image?: string;
+  tier?: number;
+  info?: BroadcastTourInfo;
+  url?: string;
+  tour: BroadcastTour;
+  rounds: BroadcastRound[];
+}
+
+export type TablebaseCategory =
+  | 'win'
+  | 'draw'
+  | 'loss'
+  | 'maybe-win'
+  | 'cursed-win'
+  | 'blessed-loss'
+  | 'maybe-loss'
+  | 'unknown';
+
+export interface TablebaseMove {
+  uci: string;
+  san: string;
+  category: TablebaseCategory;
+  dtz: number | null;
+  dtm: number | null;
+}
+
+export interface TablebaseResult {
+  category: TablebaseCategory;
+  dtz: number | null;
+  dtm: number | null;
+  moves: TablebaseMove[];
+}
+
+export interface LichessTvChannelGame {
+  channel: string;
+  gameId: string;
+  user: {
+    id?: string;
+    name: string;
+    title?: string;
+  };
+  rating?: number;
+  color?: 'white' | 'black';
+  url: string;
+}
+
+export type LichessTvChannels = Record<string, LichessTvChannelGame>;
+
+export interface LichessRatingPerf {
+  rating: number;
+  games: number;
+  rd?: number;
+  prog?: number;
+  prov?: boolean;
+}
+
+export interface LichessUserRatings {
+  bullet?: LichessRatingPerf;
+  blitz?: LichessRatingPerf;
+  rapid?: LichessRatingPerf;
+  classical?: LichessRatingPerf;
+  puzzle?: LichessRatingPerf;
+}
+
+export interface LichessUserProfile {
+  id: string;
+  username: string;
+  title?: string;
+  url: string;
+  ratings: LichessUserRatings;
+}
+
+export interface LichessUserGamePlayer {
+  name: string;
+  id?: string;
+  title?: string;
+  rating?: number;
+  ratingDiff?: number;
+}
+
+export interface LichessUserGame {
+  id: string;
+  rated?: boolean;
+  variant?: string;
+  speed?: string;
+  perf?: string;
+  status?: string;
+  createdAt?: number;
+  lastMoveAt?: number;
+  winner?: 'white' | 'black';
+  result: NormalizedGameResult;
+  players: {
+    white: LichessUserGamePlayer;
+    black: LichessUserGamePlayer;
+  };
+  opening?: { eco?: string; name: string };
+  pgn?: string;
+  moves?: string;
+  url: string;
 }
 
 export interface BroadcastTopItem {
@@ -156,6 +265,17 @@ function asNonEmptyString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function asSafeHttpsUrl(value: unknown): string | undefined {
+  const str = asNonEmptyString(value);
+  if (!str) return undefined;
+  try {
+    const parsed = new URL(str);
+    return parsed.protocol === 'https:' ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function asFiniteNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
@@ -169,11 +289,14 @@ function asNonNegativeNumber(value: unknown, fallback = 0): number {
  * Normalizes tournament/game result strings into canonical PGN results.
  */
 export function normalizeGameResult(raw: unknown): NormalizedGameResult {
+  if (raw && typeof raw === 'object' && 'name' in (raw as Record<string, unknown>)) {
+    return normalizeGameResult((raw as Record<string, unknown>).name);
+  }
   if (typeof raw !== 'string') return '*';
-  const s = raw.trim().toLowerCase();
+  const s = raw.trim().toLowerCase().replace(/[–—−]/g, '-');
   if (s === '1-0' || s === 'white') return '1-0';
   if (s === '0-1' || s === 'black') return '0-1';
-  if (s === '1/2-1/2' || s === '½-½' || s === '0.5-0.5' || s === 'draw') return '1/2-1/2';
+  if (s === '1/2-1/2' || s === '½-½' || s === '1/2 - 1/2' || s === '0.5-0.5' || s === 'draw') return '1/2-1/2';
   if (s === '*' || s === 'ongoing' || s === 'started' || s === 'created' || s === '') return '*';
   return '*';
 }
@@ -189,11 +312,20 @@ function isNavigatorOffline(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
-async function fetchJsonWithGuard<T>(
+async function fetchWithGuard<T>(
   url: string,
-  validate: (raw: unknown) => T | null,
+  accept: string,
+  parseResponse: (res: Response) => Promise<LichessApiResult<T>>,
   options: LichessRequestOptions = {}
 ): Promise<LichessApiResult<T>> {
+  const safeUrl = asSafeHttpsUrl(url);
+  if (!safeUrl) {
+    return {
+      ok: false,
+      error: { kind: 'parse', message: 'Invalid or insecure request URL.' },
+    };
+  }
+
   const externalSignal = options.signal;
   if (externalSignal?.aborted) {
     return {
@@ -223,8 +355,8 @@ async function fetchJsonWithGuard<T>(
   }, timeoutMs);
 
   try {
-    const res = await fetch(url, {
-      headers: { Accept: 'application/json' },
+    const res = await fetch(safeUrl, {
+      headers: { Accept: accept },
       signal: controller.signal,
     });
 
@@ -239,32 +371,7 @@ async function fetchJsonWithGuard<T>(
       };
     }
 
-    let raw: unknown;
-    try {
-      raw = await res.json();
-    } catch (cause) {
-      return {
-        ok: false,
-        error: {
-          kind: 'parse',
-          message: 'Received invalid JSON from Lichess.',
-          cause,
-        },
-      };
-    }
-
-    const validated = validate(raw);
-    if (validated === null) {
-      return {
-        ok: false,
-        error: {
-          kind: 'parse',
-          message: 'Received an unexpected response format from Lichess.',
-        },
-      };
-    }
-
-    return { ok: true, data: validated };
+    return await parseResponse(res);
   } catch (cause) {
     if (timedOut) {
       return {
@@ -304,6 +411,103 @@ async function fetchJsonWithGuard<T>(
   }
 }
 
+async function fetchJsonWithGuard<T>(
+  url: string,
+  validate: (raw: unknown) => T | null,
+  options: LichessRequestOptions = {}
+): Promise<LichessApiResult<T>> {
+  return fetchWithGuard(
+    url,
+    'application/json',
+    async (res) => {
+      let raw: unknown;
+      try {
+        raw = await res.json();
+      } catch (cause) {
+        return {
+          ok: false,
+          error: {
+            kind: 'parse',
+            message: 'Received invalid JSON from Lichess.',
+            cause,
+          },
+        };
+      }
+
+      const validated = validate(raw);
+      if (validated === null) {
+        return {
+          ok: false,
+          error: {
+            kind: 'parse',
+            message: 'Received an unexpected response format from Lichess.',
+          },
+        };
+      }
+
+      return { ok: true, data: validated };
+    },
+    options
+  );
+}
+
+async function fetchNdjsonWithGuard<T>(
+  url: string,
+  validateItem: (raw: unknown) => T | null,
+  options: LichessRequestOptions = {}
+): Promise<LichessApiResult<T[]>> {
+  return fetchWithGuard(
+    url,
+    'application/x-ndjson',
+    async (res) => {
+      let text: string;
+      try {
+        text = await res.text();
+      } catch (cause) {
+        return {
+          ok: false,
+          error: {
+            kind: 'parse',
+            message: 'Failed to read NDJSON response from Lichess.',
+            cause,
+          },
+        };
+      }
+
+      const lines = text.split(/\r?\n/);
+      const items: T[] = [];
+      let parseFailures = 0;
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed: unknown = JSON.parse(trimmed);
+          const validated = validateItem(parsed);
+          if (validated !== null) {
+            items.push(validated);
+          }
+        } catch {
+          parseFailures += 1;
+        }
+      }
+
+      if (items.length === 0 && parseFailures > 0) {
+        return {
+          ok: false,
+          error: {
+            kind: 'parse',
+            message: 'Received invalid NDJSON from Lichess.',
+          },
+        };
+      }
+
+      return { ok: true, data: items };
+    },
+    options
+  );
+}
+
 function validateTour(raw: unknown): BroadcastTour | null {
   if (!isRecord(raw)) return null;
   const id = asNonEmptyString(raw.id);
@@ -326,6 +530,8 @@ function validateTour(raw: unknown): BroadcastTour | null {
     info,
     tier: asFiniteNumber(raw.tier),
     url: asNonEmptyString(raw.url),
+    image: asSafeHttpsUrl(raw.image),
+    description: asNonEmptyString(raw.description),
   };
 }
 
@@ -338,9 +544,227 @@ function validateRound(raw: unknown): BroadcastRound | null {
   return {
     id,
     name,
+    slug: asNonEmptyString(raw.slug),
     ongoing: typeof raw.ongoing === 'boolean' ? raw.ongoing : undefined,
     finished: typeof raw.finished === 'boolean' ? raw.finished : undefined,
     startsAt: asFiniteNumber(raw.startsAt),
+    image: asSafeHttpsUrl(raw.image),
+  };
+}
+
+const VALID_TABLEBASE_CATEGORIES = new Set<TablebaseCategory>([
+  'win',
+  'draw',
+  'loss',
+  'maybe-win',
+  'cursed-win',
+  'blessed-loss',
+  'maybe-loss',
+  'unknown',
+]);
+
+function normalizeTablebaseCategory(raw: unknown): TablebaseCategory {
+  if (typeof raw !== 'string') return 'unknown';
+  const normalized = raw.trim().toLowerCase() as TablebaseCategory;
+  return VALID_TABLEBASE_CATEGORIES.has(normalized) ? normalized : 'unknown';
+}
+
+/**
+ * Counts the number of pieces in a FEN string's piece-placement field.
+ * Returns 0 for empty or malformed input.
+ */
+export function countPiecesInFen(fen: string): number {
+  if (typeof fen !== 'string') return 0;
+  const placement = fen.trim().split(/\s+/)[0];
+  if (!placement) return 0;
+  const matches = placement.match(/[pnbrqkPNBRQK]/g);
+  return matches ? matches.length : 0;
+}
+
+function validateBroadcastTourDetail(raw: unknown): BroadcastTourDetail | null {
+  if (!isRecord(raw)) return null;
+  const tour = validateTour(raw.tour);
+  if (!tour) return null;
+
+  const rounds: BroadcastRound[] = [];
+  if (Array.isArray(raw.rounds)) {
+    for (const entry of raw.rounds) {
+      const round = validateRound(entry);
+      if (round) rounds.push(round);
+    }
+  }
+
+  return {
+    id: tour.id,
+    name: tour.name,
+    description: tour.description,
+    image: tour.image,
+    tier: tour.tier,
+    info: tour.info,
+    url: asSafeHttpsUrl(tour.url),
+    tour,
+    rounds,
+  };
+}
+
+function validateTablebaseResult(raw: unknown): TablebaseResult | null {
+  if (!isRecord(raw)) return null;
+  const category = normalizeTablebaseCategory(raw.category);
+  const dtz = asFiniteNumber(raw.dtz) ?? null;
+  const dtm = asFiniteNumber(raw.dtm) ?? null;
+
+  const moves: TablebaseMove[] = [];
+  if (Array.isArray(raw.moves)) {
+    for (const entry of raw.moves) {
+      if (!isRecord(entry)) continue;
+      const uci = asNonEmptyString(entry.uci);
+      const san = asNonEmptyString(entry.san);
+      if (!uci || !san) continue;
+      moves.push({
+        uci,
+        san,
+        category: normalizeTablebaseCategory(entry.category),
+        dtz: asFiniteNumber(entry.dtz) ?? null,
+        dtm: asFiniteNumber(entry.dtm) ?? null,
+      });
+      if (moves.length >= 5) break;
+    }
+  }
+
+  return { category, dtz, dtm, moves };
+}
+
+function validateTvChannels(raw: unknown): LichessTvChannels | null {
+  if (!isRecord(raw)) return null;
+  const channels: LichessTvChannels = {};
+  for (const [channel, entry] of Object.entries(raw)) {
+    if (!isRecord(entry)) continue;
+    const gameId = asNonEmptyString(entry.gameId);
+    const userRaw = isRecord(entry.user) ? entry.user : null;
+    const userName = userRaw ? asNonEmptyString(userRaw.name) : undefined;
+    if (!gameId || !userName) continue;
+    const color = entry.color === 'white' || entry.color === 'black' ? entry.color : undefined;
+    const ratingRaw = asFiniteNumber(entry.rating);
+    const url = asSafeHttpsUrl(`https://lichess.org/${encodeURIComponent(gameId)}`);
+    if (!url) continue;
+
+    channels[channel] = {
+      channel,
+      gameId,
+      user: {
+        id: userRaw ? asNonEmptyString(userRaw.id) : undefined,
+        name: userName,
+        title: userRaw ? asNonEmptyString(userRaw.title) : undefined,
+      },
+      rating: ratingRaw !== undefined && ratingRaw > 0 ? ratingRaw : undefined,
+      color,
+      url,
+    };
+  }
+  return channels;
+}
+
+function validateRatingPerf(raw: unknown): LichessRatingPerf | undefined {
+  if (!isRecord(raw)) return undefined;
+  const rating = asFiniteNumber(raw.rating);
+  const games = asFiniteNumber(raw.games);
+  if (rating === undefined || games === undefined) return undefined;
+  return {
+    rating,
+    games,
+    rd: asFiniteNumber(raw.rd),
+    prog: asFiniteNumber(raw.prog),
+    prov: typeof raw.prov === 'boolean' ? raw.prov : undefined,
+  };
+}
+
+function validateUserProfile(raw: unknown): LichessUserProfile | null {
+  if (!isRecord(raw)) return null;
+  const id = asNonEmptyString(raw.id);
+  const username = asNonEmptyString(raw.username);
+  if (!id || !username) return null;
+
+  const perfs = isRecord(raw.perfs) ? raw.perfs : {};
+  const fallbackUrl = `https://lichess.org/@/${encodeURIComponent(username)}`;
+  const url = asSafeHttpsUrl(raw.url) ?? fallbackUrl;
+
+  return {
+    id,
+    username,
+    title: asNonEmptyString(raw.title),
+    url,
+    ratings: {
+      bullet: validateRatingPerf(perfs.bullet),
+      blitz: validateRatingPerf(perfs.blitz),
+      rapid: validateRatingPerf(perfs.rapid),
+      classical: validateRatingPerf(perfs.classical),
+      puzzle: validateRatingPerf(perfs.puzzle),
+    },
+  };
+}
+
+function validateUserGamePlayer(raw: unknown, fallbackName: string): LichessUserGamePlayer {
+  if (!isRecord(raw)) return { name: fallbackName };
+  const user = isRecord(raw.user) ? raw.user : null;
+  const name = (user ? asNonEmptyString(user.name) : undefined) || asNonEmptyString(raw.name) || fallbackName;
+  const ratingRaw = asFiniteNumber(raw.rating);
+  return {
+    name,
+    id: user ? asNonEmptyString(user.id) : undefined,
+    title: user ? asNonEmptyString(user.title) : undefined,
+    rating: ratingRaw !== undefined && ratingRaw > 0 ? ratingRaw : undefined,
+    ratingDiff: asFiniteNumber(raw.ratingDiff),
+  };
+}
+
+function validateUserGame(raw: unknown): LichessUserGame | null {
+  if (!isRecord(raw)) return null;
+  const id = asNonEmptyString(raw.id);
+  if (!id) return null;
+
+  const url = asSafeHttpsUrl(`https://lichess.org/${encodeURIComponent(id)}`);
+  if (!url) return null;
+
+  const playersRaw = isRecord(raw.players) ? raw.players : {};
+  const white = validateUserGamePlayer(playersRaw.white, 'White');
+  const black = validateUserGamePlayer(playersRaw.black, 'Black');
+  const winner = raw.winner === 'white' || raw.winner === 'black' ? raw.winner : undefined;
+  const status = asNonEmptyString(raw.status);
+  const result = winner
+    ? winner === 'white'
+      ? '1-0'
+      : '0-1'
+    : status === 'draw' || status === 'stalemate'
+      ? '1/2-1/2'
+      : normalizeGameResult(status);
+
+  let opening: LichessUserGame['opening'];
+  if (isRecord(raw.opening)) {
+    const name = asNonEmptyString(raw.opening.name);
+    if (name) {
+      opening = {
+        eco: asNonEmptyString(raw.opening.eco),
+        name,
+      };
+    }
+  }
+
+  return {
+    id,
+    rated: typeof raw.rated === 'boolean' ? raw.rated : undefined,
+    variant: asNonEmptyString(raw.variant),
+    speed: asNonEmptyString(raw.speed),
+    perf: asNonEmptyString(raw.perf),
+    status,
+    createdAt: asFiniteNumber(raw.createdAt),
+    lastMoveAt: asFiniteNumber(raw.lastMoveAt),
+    winner,
+    result,
+    players: { white, black },
+    opening,
+    pgn: asNonEmptyString(raw.pgn),
+    moves: asNonEmptyString(raw.moves),
+    url,
   };
 }
 
@@ -401,13 +825,15 @@ function validateBroadcastRound(raw: unknown): BroadcastRoundDetail | null {
       const fenCandidate = fenRaw ? normalizeFen(fenRaw) : STARTING_FEN;
       const lastMoveRaw = asNonEmptyString(entry.lastMove);
       const lastMove = lastMoveRaw && lastMoveRaw.length >= 4 ? lastMoveRaw : undefined;
+      const normalizedStatus = normalizeGameResult(entry.status);
+      const fallbackResult = normalizedStatus === '*' ? normalizeGameResult(entry.result) : normalizedStatus;
       games.push({
         id,
         name: asNonEmptyString(entry.name) || `${white.name} - ${black.name}`,
         fen: fenCandidate,
         players: [white, black],
         lastMove,
-        status: normalizeGameResult(entry.status),
+        status: fallbackResult,
       });
     }
   }
@@ -544,6 +970,59 @@ function validateCloudEval(raw: unknown): LichessCloudEval | null {
   };
 }
 
+export interface BroadcastStandingPlayer {
+  name: string;
+  title?: string;
+  rating?: number;
+  fed?: string;
+  played: number;
+  score: number;
+  ratingDiff?: number;
+  performance?: number;
+}
+
+function validateBroadcastPlayers(raw: unknown): BroadcastStandingPlayer[] | null {
+  if (!Array.isArray(raw)) return null;
+  const players: BroadcastStandingPlayer[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const name = asNonEmptyString(item.name);
+    if (!name) continue;
+    const played = asNonNegativeNumber(item.played, 0);
+    const score = asFiniteNumber(item.score) ?? 0;
+    const rating = asFiniteNumber(item.rating);
+    const ratingDiff = asFiniteNumber(item.ratingDiff);
+    const performance = asFiniteNumber(item.performance);
+    players.push({
+      name,
+      title: asNonEmptyString(item.title),
+      rating: rating && rating > 0 ? rating : undefined,
+      fed: asNonEmptyString(item.fed),
+      played,
+      score,
+      ratingDiff,
+      performance: performance && performance > 0 ? performance : undefined,
+    });
+  }
+  return players;
+}
+
+/**
+ * Fetches official player standings for a Lichess broadcast tournament
+ * (covers all boards, including split Boards 1-30 / Boards 31+ events).
+ */
+export async function fetchBroadcastPlayers(
+  tourId: string,
+  options?: LichessRequestOptions
+): Promise<LichessApiResult<BroadcastStandingPlayer[]>> {
+  const safeId = encodeURIComponent(tourId);
+  return fetchJsonWithGuard(
+    `https://lichess.org/broadcast/${safeId}/players`,
+    validateBroadcastPlayers,
+    options
+  );
+}
+
 /**
  * Fetches top active & (when provided) upcoming official Lichess broadcasts.
  */
@@ -675,4 +1154,115 @@ export async function fetchLichessCloudEval(
     options
   );
   return result.ok ? result.data : null;
+}
+
+/**
+ * Fetches full tournament metadata and all rounds (past, live, upcoming)
+ * for a Lichess broadcast tour.
+ * https://lichess.org/api/broadcast/{tourId}
+ */
+export async function fetchBroadcastTour(
+  tourId: string,
+  options?: LichessRequestOptions
+): Promise<LichessApiResult<BroadcastTourDetail>> {
+  const trimmed = typeof tourId === 'string' ? tourId.trim() : '';
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: { kind: 'parse', message: 'Broadcast tour ID is required.' },
+    };
+  }
+  const safeId = encodeURIComponent(trimmed);
+  return fetchJsonWithGuard(
+    `https://lichess.org/api/broadcast/${safeId}`,
+    validateBroadcastTourDetail,
+    options
+  );
+}
+
+/**
+ * Queries the free Lichess Syzygy 7-piece Endgame Tablebase API.
+ * Positions with more than 7 pieces fail fast without issuing a network request.
+ * https://tablebase.lichess.ovh/standard
+ */
+export async function fetchTablebase(
+  fen: string,
+  options?: LichessRequestOptions
+): Promise<LichessApiResult<TablebaseResult>> {
+  const trimmed = typeof fen === 'string' ? fen.trim() : '';
+  const pieceCount = countPiecesInFen(trimmed);
+  if (!trimmed || pieceCount === 0 || pieceCount > 7) {
+    return {
+      ok: false,
+      error: {
+        kind: 'parse',
+        message: 'Tablebase is only available for valid positions with 7 or fewer pieces.',
+      },
+    };
+  }
+  return fetchJsonWithGuard(
+    `https://tablebase.lichess.ovh/standard?fen=${encodeURIComponent(trimmed)}`,
+    validateTablebaseResult,
+    options
+  );
+}
+
+/**
+ * Fetches live top featured games per Lichess TV channel (bullet, blitz, rapid, classical, etc.).
+ * https://lichess.org/api/tv/channels
+ */
+export async function fetchLichessTvChannels(
+  options?: LichessRequestOptions
+): Promise<LichessApiResult<LichessTvChannels>> {
+  return fetchJsonWithGuard(
+    'https://lichess.org/api/tv/channels',
+    validateTvChannels,
+    options
+  );
+}
+
+/**
+ * Fetches public profile ratings, title, and URL for a Lichess username.
+ * https://lichess.org/api/user/{username}
+ */
+export async function fetchLichessUserProfile(
+  username: string,
+  options?: LichessRequestOptions
+): Promise<LichessApiResult<LichessUserProfile>> {
+  const trimmed = typeof username === 'string' ? username.trim() : '';
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: { kind: 'parse', message: 'Lichess username is required.' },
+    };
+  }
+  return fetchJsonWithGuard(
+    `https://lichess.org/api/user/${encodeURIComponent(trimmed)}`,
+    validateUserProfile,
+    options
+  );
+}
+
+/**
+ * Fetches recent public games for a Lichess username, parsed cleanly from NDJSON.
+ * https://lichess.org/api/games/user/{username}
+ */
+export async function fetchLichessUserGames(
+  username: string,
+  max = 10,
+  options?: LichessRequestOptions
+): Promise<LichessApiResult<LichessUserGame[]>> {
+  const trimmed = typeof username === 'string' ? username.trim() : '';
+  if (!trimmed) {
+    return {
+      ok: false,
+      error: { kind: 'parse', message: 'Lichess username is required.' },
+    };
+  }
+  const safeMax = Number.isFinite(max) ? Math.max(1, Math.min(100, Math.floor(max))) : 10;
+  return fetchNdjsonWithGuard(
+    `https://lichess.org/api/games/user/${encodeURIComponent(trimmed)}?max=${safeMax}&pgnInJson=true`,
+    validateUserGame,
+    options
+  );
 }

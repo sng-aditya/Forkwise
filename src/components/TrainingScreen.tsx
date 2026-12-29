@@ -14,9 +14,11 @@ import {
   RotateCcw,
   Shuffle,
   Sparkles,
+  Target,
   Trophy,
   WifiOff,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { MASTER_CLASSIC_PUZZLES } from '../data/masterPuzzles';
 import {
@@ -41,7 +43,10 @@ import { ChessBoard } from './ChessBoard';
 const STREAK_KEY = 'forkwise_training_streak_v1';
 const SOLVED_KEY = 'forkwise_solved_puzzles_v1';
 const RATING_KEY = 'forkwise_puzzle_rating_v1';
+const DAILY_KEY = 'forkwise_puzzle_daily_v1';
+const BEST_STREAK_KEY = 'forkwise_puzzle_best_streak_v1';
 const DEFAULT_RATING = 1200;
+const DAILY_GOAL = 10;
 
 type ExtendedCategory = PuzzleCategory | 'classics';
 
@@ -54,13 +59,67 @@ const DIFFICULTY_OPTIONS: ReadonlyArray<{ id: PuzzleDifficulty; label: string }>
 ];
 
 const CATEGORY_OPTIONS: ReadonlyArray<{ id: ExtendedCategory; label: string }> = [
-  { id: 'all', label: 'All Themes' },
+  { id: 'all', label: 'All' },
   { id: 'mate1', label: 'Mate in 1' },
   { id: 'mate2', label: 'Mate in 2' },
   { id: 'mate3', label: 'Mate in 3' },
   { id: 'tactics', label: 'Tactics' },
   { id: 'classics', label: 'Classics' },
 ];
+
+function getTodayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function loadDailySolved(): number {
+  const today = getTodayKey();
+  try {
+    const raw = localStorage.getItem(DAILY_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const val = parsed?.[today];
+    return typeof val === 'number' && Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function incrementDailySolved(): number {
+  const today = getTodayKey();
+  const nextCount = loadDailySolved() + 1;
+  try {
+    localStorage.setItem(DAILY_KEY, JSON.stringify({ [today]: nextCount }));
+  } catch {
+    // ignore quota error
+  }
+  return nextCount;
+}
+
+function loadBestStreak(): number {
+  try {
+    const raw = localStorage.getItem(BEST_STREAK_KEY);
+    if (!raw) return 0;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function persistBestStreak(value: number): void {
+  try {
+    localStorage.setItem(BEST_STREAK_KEY, String(Math.floor(value)));
+  } catch {
+    // ignore quota error
+  }
+}
+
+function getStreakBadge(streak: number): string | null {
+  if (streak >= 10) return '👑 Unstoppable!';
+  if (streak >= 5) return '⚡ 5 streak!';
+  if (streak >= 3) return '🔥 3 in a row!';
+  return null;
+}
 
 function loadSolvedIds(): Set<string> {
   try {
@@ -203,12 +262,45 @@ function formatLine(entries: ReadonlyArray<{ moveNumber: number; color: 'w' | 'b
   return parts.join(' ');
 }
 
+function resolveLegalMoveArrow(
+  fen: string,
+  uci?: string,
+  san?: string
+): { from: string; to: string } | null {
+  try {
+    const chess = new Chess(fen);
+    if (uci && uci.length >= 4) {
+      const from = uci.slice(0, 2);
+      const to = uci.slice(2, 4);
+      const promotion = uci.length > 4 ? (uci[4] as 'q' | 'r' | 'b' | 'n') : undefined;
+      try {
+        const move = chess.move({ from, to, promotion });
+        if (move) return { from: move.from, to: move.to };
+      } catch {
+        // Fall through to SAN fallback
+      }
+    }
+    if (san && san.trim()) {
+      try {
+        const move = chess.move(san.trim());
+        if (move) return { from: move.from, to: move.to };
+      } catch {
+        // Invalid SAN in this position
+      }
+    }
+  } catch {
+    // Invalid FEN
+  }
+  return null;
+}
+
 interface UnifiedPuzzle {
   id: string;
   label: string;
   playerColor: 'w' | 'b';
   fenStart: string;
   solutionUci: string[];
+  solutionSan?: string;
   rating: number;
   themeTag: string;
   playedSan?: string;
@@ -299,9 +391,20 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const [hintShown, setHintShown] = useState(false);
   const [lastAttempt, setLastAttempt] = useState<{ san: string; to: string } | null>(null);
   const [streakState, setStreakState] = useState<StreakState>(() => loadStreak());
+  const [dailySolved, setDailySolved] = useState<number>(() => loadDailySolved());
+  const [sessionStreak, setSessionStreak] = useState<number>(0);
+  const [bestStreak, setBestStreak] = useState<number>(() => Math.max(loadBestStreak(), loadStreak().streak));
   const [puzzleRating, setPuzzleRating] = useState<number>(() => loadPuzzleRating());
   const [ratingDelta, setRatingDelta] = useState<number | null>(null);
   const [hadWrongAttempt, setHadWrongAttempt] = useState(false);
+
+  const updateBestStreak = useCallback((candidate: number) => {
+    setBestStreak((prev) => {
+      if (candidate <= prev) return prev;
+      persistBestStreak(candidate);
+      return candidate;
+    });
+  }, []);
 
   // Live board position & step inside multi-move puzzles
   const [stepIdx, setStepIdx] = useState(0);
@@ -345,6 +448,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         playerColor: p.playerColor,
         fenStart: p.fenBefore,
         solutionUci: [p.bestMoveUci],
+        solutionSan: p.bestMoveSan,
         rating: p.classification === 'brilliant' ? 1850 : 1450,
         themeTag: 'Classic',
         hint: p.reason,
@@ -451,6 +555,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         playerColor: card.playerColor,
         fenStart: card.fenBefore,
         solutionUci: [card.bestMoveUci],
+        solutionSan: card.bestMoveSan,
         rating: 1300 + Math.min(600, card.cpLoss),
         themeTag: card.classification === 'blunder' ? 'Blunder' : 'Mistake',
         playedSan: card.playedSan,
@@ -469,6 +574,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       playerColor: g.playerColor,
       fenStart: g.fenBefore,
       solutionUci: [g.bestMoveUci],
+      solutionSan: g.bestMoveSan,
       rating: 1300 + Math.min(600, g.cpLoss),
       themeTag: g.classification === 'blunder' ? 'Blunder' : 'Mistake',
       playedSan: g.playedSan,
@@ -569,6 +675,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     setHintShown(true);
     setStatus('revealed');
     setHadWrongAttempt(true);
+    setSessionStreak(0);
     if (current.mistakeCardId && !reviewOutcome) {
       const updated = recordMistakeReview(current.mistakeCardId, false);
       if (updated) {
@@ -657,6 +764,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
 
         if (!hadWrongAttempt) {
           setHadWrongAttempt(true);
+          setSessionStreak(0);
           const delta = computeRatingDelta(puzzleRating, current.rating, false);
           const nextRating = Math.max(400, puzzleRating + delta);
           setRatingDelta(delta);
@@ -713,7 +821,17 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             persistSolvedIds(next);
             return next;
           });
-          setStreakState(recordSolved());
+          const nextStreak = recordSolved();
+          setStreakState(nextStreak);
+          setDailySolved(incrementDailySolved());
+          updateBestStreak(nextStreak.streak);
+        }
+        if (!hadWrongAttempt) {
+          setSessionStreak((prev) => {
+            const next = prev + 1;
+            updateBestStreak(next);
+            return next;
+          });
         }
         return true;
       }
@@ -754,16 +872,23 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     }
   };
 
-  // Visual hints & solution arrows on board
-  const bestMoveArrow =
-    current && expectedUci && status === 'revealed'
-      ? { from: expectedUci.slice(0, 2), to: expectedUci.slice(2, 4) }
-      : null;
+  // Visual hints & solution arrows on board (always verified legal in displayFen)
+  const fallbackSan = stepIdx === 0 ? current?.solutionSan || expectedSan : expectedSan;
+  const bestMoveArrow = useMemo(
+    () =>
+      current && status === 'revealed'
+        ? resolveLegalMoveArrow(displayFen, expectedUci, fallbackSan)
+        : null,
+    [current, status, displayFen, expectedUci, fallbackSan]
+  );
 
-  const hintArrow =
-    current && expectedUci && hintShown && status === 'playing'
-      ? { from: expectedUci.slice(0, 2), to: expectedUci.slice(2, 4) }
-      : null;
+  const hintArrow = useMemo(
+    () =>
+      current && hintShown && status === 'playing'
+        ? resolveLegalMoveArrow(displayFen, expectedUci, fallbackSan)
+        : null,
+    [current, hintShown, status, displayFen, expectedUci, fallbackSan]
+  );
 
   const moveBadge =
     status === 'wrong' && lastAttempt
@@ -775,14 +900,17 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const dueCount = dueMistakes.length > 0 ? dueMistakes.length : gamePuzzles.length;
   const totalInSet = source === 'puzzles' ? filteredBank.length : dueCount;
   const currentPositionLabel = totalInSet > 0 && !dailyMode ? `${(index % totalInSet) + 1}/${totalInSet}` : null;
+  const dailyGoalMet = dailySolved >= DAILY_GOAL;
+  const dailyGoalPct = Math.min(100, Math.round((dailySolved / DAILY_GOAL) * 100));
+  const streakBadge = getStreakBadge(sessionStreak);
 
   return (
-    <div className="max-w-[1140px] mx-auto px-3 py-3 sm:px-5 sm:py-5 flex flex-col gap-3 sm:gap-4">
+    <div className="max-w-[1140px] mx-auto px-3 py-2 sm:px-5 sm:py-3 flex flex-col gap-2.5 sm:gap-3">
       <h1 className="sr-only">{title}</h1>
-      {/* Compact Header: Mode Switcher + Stats Pill */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Single Sleek Top Chrome Row: Mode Switcher + Inline Daily Goal Pill + Stats Pill */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          className="inline-flex items-center p-1 rounded-xl border gap-1"
+          className="inline-flex items-center p-1 rounded-xl border gap-1 shrink-0"
           style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
           role="tablist"
           aria-label="Puzzle mode"
@@ -796,7 +924,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
               setSource('puzzles');
               setIndex(0);
             }}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             style={
               source === 'puzzles'
                 ? { background: 'var(--accent)', color: 'var(--on-accent)' }
@@ -817,7 +945,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
               refreshMistakeQueue();
               setIndex(0);
             }}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             style={
               source === 'mistakes'
                 ? { background: 'var(--accent)', color: 'var(--on-accent)' }
@@ -841,13 +969,56 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
           </button>
         </div>
 
+        {/* Inline Compact Daily Goal Pill */}
+        <div
+          className="inline-flex items-center gap-2 rounded-xl px-3 py-1.5 border text-xs fw-tabular flex-1 min-w-[180px] max-w-[290px]"
+          style={{ background: 'var(--surface)', borderColor: dailyGoalMet ? 'var(--accent)' : 'var(--line)' }}
+          role="status"
+          aria-live="polite"
+          aria-label={`Daily Goal: ${dailySolved} of ${DAILY_GOAL}${dailyGoalMet ? ' completed' : ''}`}
+        >
+          {dailyGoalMet ? (
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+          ) : (
+            <Target className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+          )}
+          <span className="shrink-0 font-semibold whitespace-nowrap" style={{ color: 'var(--text)' }}>
+            Daily Goal: <strong className="font-mono">{dailySolved}/{DAILY_GOAL}</strong>
+          </span>
+          <div
+            className="fw-daily-goal-track flex-1 min-w-[44px] h-1.5 rounded-full overflow-hidden"
+            style={{ background: 'var(--surface-inset)' }}
+          >
+            <div
+              className="fw-daily-goal-fill h-full rounded-full"
+              style={{
+                width: `${dailyGoalPct}%`,
+                background: 'var(--accent)',
+                transition: 'width 220ms ease-out',
+              }}
+            />
+          </div>
+          {streakBadge && (
+            <span
+              className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold border leading-none whitespace-nowrap"
+              style={{
+                background: 'var(--warn-soft)',
+                borderColor: 'var(--warn)',
+                color: 'var(--warn)',
+              }}
+            >
+              {streakBadge}
+            </span>
+          )}
+        </div>
+
         {/* Clean Header Stats Pill */}
         <div
-          className="inline-flex items-center gap-3 rounded-xl px-3.5 py-1.5 text-xs border fw-tabular"
+          className="inline-flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-xs border fw-tabular shrink-0"
           style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
         >
           <div
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-1"
             title="Puzzle Rating"
             aria-label={`Puzzle rating: ${puzzleRating}`}
           >
@@ -860,11 +1031,14 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
           <div
             className="flex items-center gap-1"
             title="Daily Streak"
-            aria-label={`Daily streak: ${streakState.streak} days`}
+            aria-label={`Daily streak: ${streakState.streak} days. Best streak: ${bestStreak}`}
           >
             <Flame className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--warn)' }} aria-hidden="true" />
             <span className="font-bold tabular-nums" style={{ color: 'var(--warn)' }}>
               {streakState.streak}
+            </span>
+            <span className="text-[11px] font-medium tabular-nums" style={{ color: 'var(--subtle)' }}>
+              (Best: {bestStreak})
             </span>
           </div>
           <span className="h-3.5 w-px" style={{ background: 'var(--line)' }} aria-hidden="true" />
@@ -1091,7 +1265,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Theme filter">
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick-pick themes">
                   {CATEGORY_OPTIONS.map((opt) => {
                     const active = !dailyMode && category === opt.id;
                     return (
@@ -1104,15 +1278,20 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                           setCategory(opt.id);
                           setIndex(0);
                         }}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
                         style={{
                           minHeight: 36,
-                          background: active ? 'var(--accent-soft)' : 'var(--surface-inset)',
+                          background: active ? 'var(--accent)' : 'var(--surface-inset)',
                           borderColor: active ? 'var(--accent)' : 'var(--line)',
-                          color: active ? 'var(--accent)' : 'var(--muted)',
+                          color: active ? 'var(--on-accent)' : 'var(--text)',
                         }}
                       >
-                        {opt.id === 'classics' && <Crown className="w-3 h-3" />}
+                        {opt.id === 'all' && <Sparkles className="w-3 h-3" aria-hidden="true" />}
+                        {(opt.id === 'mate1' || opt.id === 'mate2' || opt.id === 'mate3') && (
+                          <Zap className="w-3 h-3" aria-hidden="true" />
+                        )}
+                        {opt.id === 'tactics' && <Target className="w-3 h-3" aria-hidden="true" />}
+                        {opt.id === 'classics' && <Crown className="w-3 h-3" aria-hidden="true" />}
                         {opt.label}
                       </button>
                     );
@@ -1121,15 +1300,15 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                     type="button"
                     aria-pressed={dailyMode}
                     onClick={() => setDailyMode(true)}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors flex items-center gap-1"
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
                     style={{
                       minHeight: 36,
-                      background: dailyMode ? 'var(--accent-soft)' : 'var(--surface-inset)',
+                      background: dailyMode ? 'var(--accent)' : 'var(--surface-inset)',
                       borderColor: dailyMode ? 'var(--accent)' : 'var(--line)',
-                      color: dailyMode ? 'var(--accent)' : 'var(--muted)',
+                      color: dailyMode ? 'var(--on-accent)' : 'var(--text)',
                     }}
                   >
-                    <Calendar className="w-3 h-3" />
+                    <Calendar className="w-3 h-3" aria-hidden="true" />
                     Daily
                   </button>
                 </div>
@@ -1354,6 +1533,18 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                                 style={{ background: 'rgba(0,0,0,0.18)', color: 'var(--accent)' }}
                               >
                                 {moveStrip[moveStrip.length - 1]?.san}
+                              </span>
+                            )}
+                            {streakBadge && (
+                              <span
+                                className="badge-pop px-2 py-0.5 rounded-full text-[11px] font-bold border"
+                                style={{
+                                  background: 'var(--warn-soft)',
+                                  borderColor: 'var(--warn)',
+                                  color: 'var(--warn)',
+                                }}
+                              >
+                                {streakBadge}
                               </span>
                             )}
                           </div>

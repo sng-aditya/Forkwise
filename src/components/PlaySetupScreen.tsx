@@ -26,8 +26,13 @@ const CORE_PRESETS: { label: string; category: string }[] = [
 const BOT_DESCRIPTIONS: Record<string, string> = {
   pip: 'Forgiving & instructional. Great for learning fundamentals and basic tactics.',
   aria: 'Solid positional play with tactical awareness. A balanced club-level test.',
-  nova: 'Strong calculating engine with sharp middlegames and disciplined endgames.',
+  vega: 'Sharp tactical vision and strong positional judgment. A demanding master-level opponent.',
+  nova: 'Full-strength Stockfish 19. No artificial limits — a true superhuman challenge.',
 };
+
+function formatBotElo(elo: number): string {
+  return elo >= 3000 ? '3500+' : String(elo);
+}
 
 const START_FEN = new Chess().fen();
 
@@ -213,16 +218,11 @@ export function PlaySetupScreen({
           >
             Play Chess
           </h1>
-          <p className="text-[13px] md:text-sm mt-0.5" style={{ color: 'var(--muted)' }}>
-            {choice === 'bot'
-              ? 'Challenge a calibrated engine with no clock pressure.'
-              : 'Create a private link and play a friend in real time.'}
-          </p>
         </div>
 
         {/* 50/50 Mode Switcher */}
         <div
-          className="fw-setup-switch grid grid-cols-2 w-full sm:w-[300px] p-1 rounded-xl border shrink-0 gap-1"
+          className="fw-setup-switch grid grid-cols-2 w-full sm:w-auto sm:min-w-[300px] p-1 rounded-xl border shrink-0 gap-1"
           role="group"
           aria-label="Game mode"
           style={{
@@ -301,11 +301,11 @@ export function PlaySetupScreen({
                   <span style={{ color: 'var(--accent)' }} className="font-semibold">
                     {bot.name}
                   </span>{' '}
-                  · {bot.elo} Elo
+                  · {formatBotElo(bot.elo)} Elo
                 </span>
               </div>
 
-              <div className="fw-setup-bots grid grid-cols-3 gap-2.5">
+              <div className="fw-setup-bots grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {CHESS_BOTS.map((b) => {
                   const active = bot.id === b.id;
                   return (
@@ -348,7 +348,7 @@ export function PlaySetupScreen({
                           className="text-xs font-mono font-semibold tabular-nums"
                           style={{ color: 'var(--accent)' }}
                         >
-                          {b.elo}
+                          {formatBotElo(b.elo)}
                         </div>
                         <div className="text-[10px] leading-snug mt-0.5 hidden sm:block" style={{ color: 'var(--muted)' }}>
                           {b.tagline}
@@ -369,7 +369,7 @@ export function PlaySetupScreen({
               >
                 <Sparkles size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
                 <span>
-                  <strong style={{ color: 'var(--text)' }}>{bot.name} ({bot.elo}):</strong>{' '}
+                  <strong style={{ color: 'var(--text)' }}>{bot.name} ({formatBotElo(bot.elo)}):</strong>{' '}
                   {BOT_DESCRIPTIONS[bot.id] || bot.tagline}
                 </span>
               </div>
@@ -670,7 +670,7 @@ export function PlaySetupScreen({
                 <>
                   <Play size={16} fill="currentColor" />
                   <span>
-                    Play {bot.name} ({bot.elo})
+                    Play {bot.name} ({formatBotElo(bot.elo)})
                   </span>
                 </>
               ) : (
@@ -748,7 +748,7 @@ export function PlaySetupScreen({
                     color: 'var(--accent)',
                   }}
                 >
-                  {bot.elo}
+                  {formatBotElo(bot.elo)}
                 </span>
               </div>
             ) : (
@@ -808,6 +808,7 @@ export function PlaySetupScreen({
               pieceTheme={pieceTheme}
               interactive={true}
               allowedColor="both"
+              scrollFriendly={true}
               lastMove={previewLastMove}
               onMove={handlePreviewMove}
             />

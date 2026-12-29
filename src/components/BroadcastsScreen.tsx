@@ -21,17 +21,27 @@ import {
   Volume2,
   VolumeX,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
+  countPiecesInFen,
+  fetchBroadcastPlayers,
   fetchBroadcastRound,
   fetchBroadcastRoundPgn,
   fetchBroadcastTop,
+  fetchBroadcastTour,
   fetchLichessCloudEval,
+  fetchTablebase,
   normalizeFen,
   type BroadcastGame,
+  type BroadcastRound,
   type BroadcastRoundDetail,
+  type BroadcastStandingPlayer,
   type BroadcastTopItem,
   type LichessApiError,
+  type NormalizedGameResult,
+  type TablebaseMove,
+  type TablebaseResult,
 } from '../services/lichessApi';
 import { StockfishEngine, uciLineToSan } from '../engine/stockfishEngine';
 import type { EngineLine, MoveClassification } from '../types/chess';
@@ -89,22 +99,22 @@ const MOVE_LIST_BADGE: Partial<
 > = {
   blunder: {
     label: '??',
-    className: 'bg-red-500/25 text-red-300 border border-red-500/40',
+    className: 'bg-red-600 text-white border border-red-700/60 shadow-sm',
     title: 'Blunder',
   },
   mistake: {
     label: '?',
-    className: 'bg-amber-500/25 text-amber-300 border border-amber-500/40',
+    className: 'bg-amber-500 text-slate-950 border border-amber-600/60 shadow-sm',
     title: 'Mistake',
   },
   inaccuracy: {
     label: '?!',
-    className: 'bg-sky-500/25 text-sky-300 border border-sky-500/40',
+    className: 'bg-sky-600 text-white border border-sky-700/60 shadow-sm',
     title: 'Inaccuracy',
   },
   best: {
     label: '★',
-    className: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
+    className: 'bg-emerald-600 text-white border border-emerald-700/60 shadow-sm',
     title: 'Best move',
   },
 };
@@ -192,6 +202,9 @@ function renderMoveListBadge(cls: MoveClassification | null | undefined) {
 }
 
 interface ParsedPgnGame {
+  event: string;
+  site: string;
+  gameUrl: string;
   white: string;
   black: string;
   result: string;
@@ -373,6 +386,41 @@ function normalizePlayerName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function extractLastName(rawName: string): string {
+  const trimmed = rawName.trim();
+  if (!trimmed) return '';
+  // Handle "Last, First" format commonly used in tournament PGNs
+  if (trimmed.includes(',')) {
+    const beforeComma = normalizePlayerName(trimmed.split(',')[0]);
+    if (beforeComma) {
+      const tokens = beforeComma.split(' ').filter(Boolean);
+      return tokens[tokens.length - 1] || '';
+    }
+  }
+  const normalized = normalizePlayerName(trimmed);
+  const tokens = normalized.split(' ').filter(Boolean);
+  return tokens[tokens.length - 1] || '';
+}
+
+function extractLichessGameId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length === 0) return null;
+    const last = segments[segments.length - 1];
+    // Handle /<gameId>/white or /<gameId>/black
+    const candidate =
+      (last === 'white' || last === 'black') && segments.length >= 2
+        ? segments[segments.length - 2]
+        : last;
+    return /^[a-zA-Z0-9]{6,16}$/.test(candidate) ? candidate : null;
+  } catch {
+    return /^[a-zA-Z0-9]{6,16}$/.test(trimmed) ? trimmed : null;
+  }
+}
+
 function parseRoundPgnGames(pgnText: string): ParsedPgnGame[] {
   const chunks = pgnText.split(/(?=^\[Event\s)/m);
   const games: ParsedPgnGame[] = [];
@@ -381,6 +429,9 @@ function parseRoundPgnGames(pgnText: string): ParsedPgnGame[] {
     const chunk = rawChunk.trim();
     if (!chunk) continue;
 
+    const event = extractPgnHeader(chunk, 'Event');
+    const site = extractPgnHeader(chunk, 'Site');
+    const gameUrl = extractPgnHeader(chunk, 'GameURL');
     const white = extractPgnHeader(chunk, 'White');
     const black = extractPgnHeader(chunk, 'Black');
     const result = extractPgnHeader(chunk, 'Result') || '*';
@@ -413,7 +464,7 @@ function parseRoundPgnGames(pgnText: string): ParsedPgnGame[] {
         });
       }
 
-      games.push({ white, black, result, startFen, moves, rawPgn: chunk });
+      games.push({ event, site, gameUrl, white, black, result, startFen, moves, rawPgn: chunk });
     } catch {
       // Skip malformed PGN game chunks without failing the whole round
     }
@@ -424,37 +475,45 @@ function parseRoundPgnGames(pgnText: string): ParsedPgnGame[] {
 
 function matchPgnGame(
   pgnGames: ParsedPgnGame[],
-  game: BroadcastGame,
-  boardIndex: number
+  game: BroadcastGame
 ): ParsedPgnGame | null {
   if (pgnGames.length === 0) return null;
-  const wName = normalizePlayerName(game.players[0]?.name || '');
-  const bName = normalizePlayerName(game.players[1]?.name || '');
 
-  // 1. Exact normalized player name match
+  // 1. Exact Lichess game ID match from [Site] / [GameURL] vs focusedGame.id
+  const targetId = game.id?.trim();
+  if (targetId && !/^game-\d+$/i.test(targetId)) {
+    const idMatch = pgnGames.find((pg) => {
+      const siteId = extractLichessGameId(pg.site);
+      const urlId = extractLichessGameId(pg.gameUrl);
+      return siteId === targetId || urlId === targetId;
+    });
+    if (idMatch) return idMatch;
+  }
+
+  const wRaw = game.players[0]?.name || '';
+  const bRaw = game.players[1]?.name || '';
+  const wName = normalizePlayerName(wRaw);
+  const bName = normalizePlayerName(bRaw);
+
   if (wName && bName) {
+    // 2. Exact normalized White + Black names
     const exact = pgnGames.find(
       (pg) => normalizePlayerName(pg.white) === wName && normalizePlayerName(pg.black) === bName
     );
     if (exact) return exact;
 
-    // 2. Partial/last-name match
-    const wTokens = wName.split(' ').filter((t) => t.length > 2);
-    const bTokens = bName.split(' ').filter((t) => t.length > 2);
-    const wLast = wTokens[wTokens.length - 1] || wName;
-    const bLast = bTokens[bTokens.length - 1] || bName;
-    const partial = pgnGames.find((pg) => {
-      const pw = normalizePlayerName(pg.white);
-      const pb = normalizePlayerName(pg.black);
-      return pw.includes(wLast) && pb.includes(bLast);
-    });
-    if (partial) return partial;
+    // 3. Exact White last name + Black last name (only if UNIQUE match)
+    const wLast = extractLastName(wRaw);
+    const bLast = extractLastName(bRaw);
+    if (wLast && bLast) {
+      const lastMatches = pgnGames.filter(
+        (pg) => extractLastName(pg.white) === wLast && extractLastName(pg.black) === bLast
+      );
+      if (lastMatches.length === 1) return lastMatches[0];
+    }
   }
 
-  // 3. Fallback to board order when valid
-  if (boardIndex >= 0 && boardIndex < pgnGames.length) {
-    return pgnGames[boardIndex];
-  }
+  // Never fall back silently to roundPgnGames[idx]
   return null;
 }
 
@@ -495,11 +554,71 @@ const ClockDisplay = React.memo<ClockDisplayProps>(
 );
 ClockDisplay.displayName = 'ClockDisplay';
 
-const MiniBoard = React.memo<{ fen: string; lastMove?: string }>(({ fen, lastMove }) => {
+const TourImage: React.FC<{
+  src?: string;
+  alt: string;
+  className: string;
+  fallback?: React.ReactNode;
+}> = ({ src, alt, className, fallback = null }) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) return <>{fallback}</>;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+};
+
+const MiniBoard = React.memo<{
+  fen: string;
+  lastMove?: string;
+  status?: NormalizedGameResult;
+}>(({ fen, lastMove, status }) => {
   const { board, materialCp } = useMemo(() => parseFenBoardAndMaterial(fen), [fen]);
   const whitePct = Math.max(5, Math.min(95, 50 + 50 * (2 / (1 + Math.exp(-0.004 * materialCp)) - 1)));
   const from = lastMove && lastMove.length >= 4 ? lastMove.slice(0, 2) : null;
   const to = lastMove && lastMove.length >= 4 ? lastMove.slice(2, 4) : null;
+  const isCompleted = status === '1-0' || status === '0-1' || status === '1/2-1/2';
+
+  const blackLabel = status === '1-0' ? '0' : status === '0-1' ? '1' : '½';
+  const whiteLabel = status === '1-0' ? '1' : status === '0-1' ? '0' : '½';
+  const blackKind: 'win' | 'loss' | 'draw' =
+    status === '0-1' ? 'win' : status === '1-0' ? 'loss' : 'draw';
+  const whiteKind: 'win' | 'loss' | 'draw' =
+    status === '1-0' ? 'win' : status === '0-1' ? 'loss' : 'draw';
+
+  const getHalfStyle = (kind: 'win' | 'loss' | 'draw'): React.CSSProperties => {
+    if (kind === 'win') {
+      return {
+        backgroundColor: 'rgba(6, 78, 59, 0.36)',
+        boxShadow: 'inset 0 0 0 1px rgba(52, 211, 153, 0.45)',
+        color: '#ffffff',
+        textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+      };
+    }
+    if (kind === 'loss') {
+      return {
+        backgroundColor: 'rgba(15, 23, 42, 0.52)',
+        color: '#ffffff',
+        textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+      };
+    }
+    return {
+      backgroundColor: 'rgba(15, 23, 42, 0.38)',
+      color: '#ffffff',
+      textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+    };
+  };
 
   return (
     <div className="flex items-stretch gap-1 w-full">
@@ -541,6 +660,25 @@ const MiniBoard = React.memo<{ fen: string; lastMove?: string }>(({ fen, lastMov
             );
           })
         )}
+        {isCompleted && (
+          <div
+            aria-label={`Result: ${status}`}
+            className="absolute inset-0 z-10 flex flex-col w-full h-full pointer-events-none select-none"
+          >
+            <div
+              className="flex-1 w-full flex items-center justify-center border-b border-white/25 text-xl sm:text-2xl font-black tabular-nums leading-none"
+              style={getHalfStyle(blackKind)}
+            >
+              {blackLabel}
+            </div>
+            <div
+              className="flex-1 w-full flex items-center justify-center text-xl sm:text-2xl font-black tabular-nums leading-none"
+              style={getHalfStyle(whiteKind)}
+            >
+              {whiteLabel}
+            </div>
+          </div>
+        )}
       </div>
       {/* Mini live Eval Bar */}
       <div className="w-1.5 rounded-sm overflow-hidden bg-neutral-800 flex flex-col shrink-0">
@@ -556,6 +694,87 @@ function getErrorHint(error: LichessApiError | null, isOffline: boolean): string
   if (isOffline) return 'You are offline. Live updates will resume when you reconnect.';
   if (!error) return '';
   return error.message;
+}
+
+interface SelectedPlayerProfile {
+  name: string;
+  title?: string;
+  rating?: number;
+  fed?: string;
+}
+
+const MAX_PLAYER_ROUND_FETCH = 20;
+
+function formatRoundShortLabel(name: string, index: number): string {
+  const match = name.match(/\b(?:round|r)\s*(\d+)/i);
+  if (match) return `R${match[1]}`;
+  const trimmed = name.trim();
+  if (trimmed.length <= 8) return trimmed || `R${index + 1}`;
+  return `R${index + 1}`;
+}
+
+function getRoundStatus(round: BroadcastRound): 'live' | 'closed' | 'upcoming' {
+  if (round.ongoing) return 'live';
+  if (round.finished) return 'closed';
+  if (typeof round.startsAt === 'number' && round.startsAt < Date.now() - 1000 * 60 * 60 * 6) {
+    return 'closed';
+  }
+  return 'upcoming';
+}
+
+function formatTablebaseOutcome(result: TablebaseResult): {
+  label: string;
+  detail: string;
+  tone: 'win' | 'draw' | 'loss';
+} {
+  const cat = result.category;
+  const tone: 'win' | 'draw' | 'loss' =
+    cat === 'win' || cat === 'maybe-win' || cat === 'cursed-win'
+      ? 'win'
+      : cat === 'loss' || cat === 'maybe-loss' || cat === 'blessed-loss'
+        ? 'loss'
+        : 'draw';
+
+  const label =
+    cat === 'cursed-win'
+      ? 'Cursed Win'
+      : cat === 'blessed-loss'
+        ? 'Blessed Loss'
+        : tone === 'win'
+          ? 'Win'
+          : tone === 'loss'
+            ? 'Loss'
+            : 'Draw';
+
+  const detail =
+    result.dtz !== null && result.dtz !== 0
+      ? `in DTZ ${Math.abs(result.dtz)}`
+      : result.dtm !== null && result.dtm !== 0
+        ? `in DTM ${Math.abs(result.dtm)}`
+        : '';
+
+  return { label, detail, tone };
+}
+
+function formatTablebaseMoveBadge(move: TablebaseMove): { text: string; className: string } {
+  // In Lichess Tablebase API, moves[].category is from the opponent's perspective after the move.
+  const cat = move.category;
+  if (cat === 'loss' || cat === 'maybe-loss' || cat === 'blessed-loss') {
+    return {
+      text: move.dtz !== null && move.dtz !== 0 ? `Win · DTZ ${Math.abs(move.dtz)}` : 'Win',
+      className: 'text-emerald-400',
+    };
+  }
+  if (cat === 'win' || cat === 'maybe-win' || cat === 'cursed-win') {
+    return {
+      text: move.dtz !== null && move.dtz !== 0 ? `Loss · DTZ ${Math.abs(move.dtz)}` : 'Loss',
+      className: 'text-rose-400',
+    };
+  }
+  return {
+    text: 'Draw',
+    className: 'text-[var(--muted)]',
+  };
 }
 
 export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn }) => {
@@ -575,6 +794,22 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   const [roundError, setRoundError] = useState<LichessApiError | null>(null);
   const [staleError, setStaleError] = useState<LichessApiError | null>(null);
   const [subTab, setSubTab] = useState<'boards' | 'pairings' | 'standings'>('boards');
+
+  // Tournament all-rounds switcher & round cache
+  const [tourRounds, setTourRounds] = useState<BroadcastRound[]>([]);
+  const [loadingTourRounds, setLoadingTourRounds] = useState(false);
+  const [roundCacheVersion, setRoundCacheVersion] = useState(0);
+  const [loadingStandingsRounds, setLoadingStandingsRounds] = useState(false);
+  const [officialPlayers, setOfficialPlayers] = useState<BroadcastStandingPlayer[] | null>(null);
+
+  // Player Profile & Past Matches Modal
+  const [selectedPlayer, setSelectedPlayer] = useState<SelectedPlayerProfile | null>(null);
+  const [loadingPlayerRounds, setLoadingPlayerRounds] = useState(false);
+
+  // Live 7-piece Endgame Tablebase
+  const [tablebaseResult, setTablebaseResult] = useState<TablebaseResult | null>(null);
+  const [tablebaseLoading, setTablebaseLoading] = useState(false);
+  const [tablebaseError, setTablebaseError] = useState<string | null>(null);
 
   // Focused live board, move history & local independent variation state
   const [focusedGameId, setFocusedGameId] = useState<string | null>(null);
@@ -598,10 +833,16 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
 
   // Cancellation & anti-overlap refs
   const topAbortRef = useRef<AbortController | null>(null);
+  const tourAbortRef = useRef<AbortController | null>(null);
+  const playerRoundsAbortRef = useRef<AbortController | null>(null);
+  const standingsAbortRef = useRef<AbortController | null>(null);
+  const tablebaseAbortRef = useRef<AbortController | null>(null);
   const roundAbortRef = useRef<AbortController | null>(null);
   const pgnAbortRef = useRef<AbortController | null>(null);
   const cloudAbortRef = useRef<AbortController | null>(null);
   const autoTagAbortRef = useRef<AbortController | null>(null);
+  const roundCacheRef = useRef<Map<string, BroadcastRoundDetail>>(new Map());
+  const tablebaseCacheRef = useRef<Map<string, TablebaseResult>>(new Map());
   const pollTimerRef = useRef<number | null>(null);
   const roundInFlightRef = useRef<boolean>(false);
   const pollGenRef = useRef<number>(0);
@@ -627,6 +868,10 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   useEffect(() => {
     return () => {
       engineSeqRef.current += 1;
+      tourAbortRef.current?.abort();
+      playerRoundsAbortRef.current?.abort();
+      standingsAbortRef.current?.abort();
+      tablebaseAbortRef.current?.abort();
       cloudAbortRef.current?.abort();
       autoTagAbortRef.current?.abort();
       engineRef.current?.destroy();
@@ -690,10 +935,16 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     };
   }, []);
 
-  // Sync clean Lichess/Chess.com-style path URLs: /broadcasts/<tour-slug>/<roundId>/<boardId>
+  const isPoppingRef = useRef(false);
+
+  // Sync clean Lichess/Chess.com-style path URLs with proper history entries for Back/Forward
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (!restoredUrlRef.current && (initialUrlParams.round || initialUrlParams.board)) return;
+    if (isPoppingRef.current) {
+      isPoppingRef.current = false;
+      return;
+    }
     const desiredPath = buildBroadcastPath(
       selected?.tour?.name,
       selected?.round?.id,
@@ -706,9 +957,39 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     const nextUrl = `${desiredPath}${url.search}${url.hash}`;
     const currUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currUrl) {
-      window.history.replaceState(window.history.state, '', nextUrl);
+      window.history.pushState(window.history.state, '', nextUrl);
     }
   }, [selected, focusedGameId, initialUrlParams.round, initialUrlParams.board]);
+
+  // Handle browser Back/Forward smoothly inside Broadcasts:
+  // Focused Board -> Round View -> Tournament List (instead of kicking to homepage)
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parseBroadcastPath(window.location.pathname);
+      if (!window.location.pathname.startsWith('/broadcast')) return;
+      isPoppingRef.current = true;
+      if (!parsed.roundId) {
+        setFocusedGameId(null);
+        setSelected(null);
+        setRoundDetail(null);
+        setRoundError(null);
+        return;
+      }
+      if (!parsed.boardId) {
+        setFocusedGameId(null);
+        const all = [...activeItems, ...upcomingItems];
+        const match = all.find((item) => item.round?.id === parsed.roundId);
+        if (match) setSelected(match);
+        return;
+      }
+      const all = [...activeItems, ...upcomingItems];
+      const match = all.find((item) => item.round?.id === parsed.roundId);
+      if (match) setSelected(match);
+      setFocusedGameId(parsed.boardId);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [activeItems, upcomingItems]);
 
   // Restore exact tournament round & focused board on initial mount from URL query params
   useEffect(() => {
@@ -790,6 +1071,8 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       }
 
       if (res.ok) {
+        roundCacheRef.current.set(res.data.round.id, res.data);
+        setRoundCacheVersion((v) => v + 1);
         const nextSig = computeRoundSignature(res.data);
         if (nextSig !== lastRoundSigRef.current) {
           lastRoundSigRef.current = nextSig;
@@ -897,6 +1180,142 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     lastRoundSigRef.current = '';
   }, [selected?.round.id]);
 
+  // Load ALL tournament rounds (past, live, upcoming) for the Round Switcher
+  // and immediately purge previous tournament's rounds/standings cache to prevent cross-tour leaks.
+  const prevTourIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    tourAbortRef.current?.abort();
+    tourAbortRef.current = null;
+    const tourId = selected?.tour?.id ?? null;
+    if (prevTourIdRef.current !== tourId) {
+      prevTourIdRef.current = tourId;
+      standingsAbortRef.current?.abort();
+      standingsAbortRef.current = null;
+      playerRoundsAbortRef.current?.abort();
+      playerRoundsAbortRef.current = null;
+      roundCacheRef.current.clear();
+      setTourRounds([]);
+      setOfficialPlayers(null);
+      setRoundCacheVersion((v) => v + 1);
+      setLoadingStandingsRounds(false);
+    }
+    if (!tourId) {
+      setTourRounds([]);
+      setLoadingTourRounds(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    tourAbortRef.current = controller;
+    setLoadingTourRounds(true);
+
+    void fetchBroadcastPlayers(tourId, { signal: controller.signal }).then((res) => {
+      if (controller.signal.aborted || prevTourIdRef.current !== tourId) return;
+      if (res.ok && res.data.length > 0) {
+        setOfficialPlayers(res.data);
+      } else {
+        setOfficialPlayers(null);
+      }
+    });
+
+    void fetchBroadcastTour(tourId, { signal: controller.signal }).then((res) => {
+      if (controller.signal.aborted || prevTourIdRef.current !== tourId) return;
+      if (res.ok && res.data.rounds.length > 0) {
+        setTourRounds(res.data.rounds);
+      } else {
+        setTourRounds([]);
+      }
+      setLoadingTourRounds(false);
+    });
+
+    return () => {
+      controller.abort();
+      if (tourAbortRef.current === controller) {
+        tourAbortRef.current = null;
+      }
+    };
+  }, [selected?.tour?.id]);
+
+  const handleSelectRound = useCallback(
+    (round: BroadcastRound) => {
+      if (!selected || round.id === selected.round.id) return;
+      setFocusedGameId(null);
+      setRoundError(null);
+      setStaleError(null);
+      lastRawPgnRef.current = '';
+      lastRoundSigRef.current = '';
+      const cached = roundCacheRef.current.get(round.id) || null;
+      setRoundDetail(cached);
+      setSelected({ tour: selected.tour, round });
+    },
+    [selected]
+  );
+
+  // Lazy-fetch other closed/live rounds when Player Tournament Matches modal opens (capped)
+  useEffect(() => {
+    playerRoundsAbortRef.current?.abort();
+    playerRoundsAbortRef.current = null;
+    if (!selectedPlayer || !selected) {
+      setLoadingPlayerRounds(false);
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSelectedPlayer(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    const toFetch = tourRounds
+      .filter((r) => {
+        if (roundCacheRef.current.has(r.id)) return false;
+        const st = getRoundStatus(r);
+        return st === 'closed' || st === 'live';
+      })
+      .slice(0, MAX_PLAYER_ROUND_FETCH);
+
+    if (toFetch.length === 0) {
+      setLoadingPlayerRounds(false);
+      return () => {
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }
+
+    const controller = new AbortController();
+    playerRoundsAbortRef.current = controller;
+    setLoadingPlayerRounds(true);
+
+    void (async () => {
+      for (const r of toFetch) {
+        if (controller.signal.aborted) break;
+        const res = await fetchBroadcastRound(r.id, { signal: controller.signal });
+        if (controller.signal.aborted) break;
+        if (res.ok) {
+          roundCacheRef.current.set(res.data.round.id, res.data);
+          setRoundCacheVersion((v) => v + 1);
+        }
+      }
+      if (!controller.signal.aborted) {
+        setLoadingPlayerRounds(false);
+      }
+    })();
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      controller.abort();
+      if (playerRoundsAbortRef.current === controller) {
+        playerRoundsAbortRef.current = null;
+      }
+    };
+  }, [selectedPlayer, selected?.tour?.id, tourRounds]);
+
+  const handleOpenPlayerModal = useCallback((player: SelectedPlayerProfile) => {
+    if (!player.name?.trim()) return;
+    setSelectedPlayer(player);
+  }, []);
+
   const manualRefreshRound = useCallback(() => {
     if (!selected) return;
     stopRoundPolling();
@@ -928,8 +1347,8 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
 
   const matchedPgnGame: ParsedPgnGame | null = useMemo(() => {
     if (!focusedGame) return null;
-    return matchPgnGame(roundPgnGames, focusedGame, focusedGameIndex);
-  }, [roundPgnGames, focusedGame, focusedGameIndex]);
+    return matchPgnGame(roundPgnGames, focusedGame);
+  }, [roundPgnGames, focusedGame]);
 
   const playedMoves = useMemo(() => matchedPgnGame?.moves || [], [matchedPgnGame]);
   playedMovesRef.current = playedMoves;
@@ -1031,12 +1450,12 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     []
   );
 
-  // Non-blocking background pass to auto-tag played moves using Lichess Cloud Eval
+  // Non-blocking background pass to auto-tag played moves using Lichess Cloud Eval when Engine is ON
   useEffect(() => {
     autoTagAbortRef.current?.abort();
     autoTagAbortRef.current = null;
 
-    if (!focusedGame || !matchedPgnGame || playedMoves.length === 0) {
+    if (!engineEnabled || !focusedGame || !matchedPgnGame || playedMoves.length === 0) {
       setAutoTagging(false);
       return;
     }
@@ -1048,12 +1467,31 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       ...movesSnapshot.map((m, idx) => ({ plyPos: idx + 1, fen: normalizeFen(m.fen) })),
     ];
 
+    // Recompute any adjacent badges already present in evalCacheRef
+    const cachedMap = evalCacheRef.current.get(gameId);
+    if (cachedMap && cachedMap.size >= 2) {
+      let changed = false;
+      for (let i = 0; i < movesSnapshot.length; i++) {
+        const before = cachedMap.get(i);
+        const after = cachedMap.get(i + 1);
+        if (before && after) {
+          const key = `${gameId}:${i}`;
+          const cls = classifyPlayedMove(movesSnapshot[i], before, after);
+          if (moveBadgesRef.current.get(key) !== cls) {
+            moveBadgesRef.current.set(key, cls);
+            changed = true;
+          }
+        }
+      }
+      if (changed) setEvalCacheVersion((v) => v + 1);
+    }
+
     const controller = new AbortController();
     autoTagAbortRef.current = controller;
     setAutoTagging(true);
 
-    const MAX_AUTO_TAG_UNCACHED = 15;
-    const MAX_CONSECUTIVE_MISSES = 5;
+    const MAX_AUTO_TAG_UNCACHED = 30;
+    const MAX_CONSECUTIVE_MISSES = 6;
 
     void (async () => {
       let misses = 0;
@@ -1104,7 +1542,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         autoTagAbortRef.current = null;
       }
     };
-  }, [focusedGame?.id, matchedPgnGame?.startFen, playedMoves, recordPositionEval]);
+  }, [engineEnabled, focusedGame?.id, matchedPgnGame?.startFen, playedMoves, recordPositionEval]);
 
   const baseLiveFen = useMemo(() => {
     if (!focusedGame) return '';
@@ -1195,6 +1633,87 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       }
     },
     [focusedGame, variation, displayedFen, baseLiveFen]
+  );
+
+  const displayedPieceCount = useMemo(
+    () => (displayedFen ? countPiecesInFen(displayedFen) : 32),
+    [displayedFen]
+  );
+
+  const isTablebaseEligible = Boolean(
+    focusedGame && displayedFen && displayedPieceCount > 0 && displayedPieceCount <= 7
+  );
+
+  // Live Syzygy 7-piece Endgame Tablebase lookup with AbortController + cache
+  useEffect(() => {
+    tablebaseAbortRef.current?.abort();
+    tablebaseAbortRef.current = null;
+
+    if (!isTablebaseEligible || !displayedFen) {
+      setTablebaseResult(null);
+      setTablebaseLoading(false);
+      setTablebaseError(null);
+      return;
+    }
+
+    const targetFen = normalizeFen(displayedFen);
+    const cached = tablebaseCacheRef.current.get(targetFen);
+    if (cached) {
+      setTablebaseResult(cached);
+      setTablebaseLoading(false);
+      setTablebaseError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    tablebaseAbortRef.current = controller;
+    setTablebaseResult(null);
+    setTablebaseLoading(true);
+    setTablebaseError(null);
+
+    void fetchTablebase(targetFen, { signal: controller.signal }).then((res) => {
+      if (controller.signal.aborted) return;
+      setTablebaseLoading(false);
+      if (res.ok) {
+        tablebaseCacheRef.current.set(targetFen, res.data);
+        setTablebaseResult(res.data);
+      } else if (res.error.kind !== 'aborted') {
+        setTablebaseError(res.error.message);
+      }
+    });
+
+    return () => {
+      controller.abort();
+      if (tablebaseAbortRef.current === controller) {
+        tablebaseAbortRef.current = null;
+      }
+    };
+  }, [isTablebaseEligible, displayedFen]);
+
+  const handleJumpToTablebaseMove = useCallback(
+    (tbMove: TablebaseMove) => {
+      if (!focusedGame || !displayedFen || !tbMove.uci || tbMove.uci.length < 4) return;
+      try {
+        const startFen = normalizeFen(displayedFen);
+        const chess = new Chess(startFen);
+        const mv = chess.move({
+          from: tbMove.uci.slice(0, 2),
+          to: tbMove.uci.slice(2, 4),
+          promotion: tbMove.uci.length > 4 ? (tbMove.uci[4] as 'q' | 'r' | 'b' | 'n') : undefined,
+        });
+        if (!mv) return;
+        setVariation({
+          gameId: focusedGame.id,
+          baseFen: startFen,
+          moves: [{ fen: chess.fen(), san: mv.san, from: mv.from, to: mv.to }],
+          cursor: 0,
+        });
+        playMoveSound(mv.san, chess.fen());
+      } catch {
+        // Ignore invalid move gracefully
+      }
+    },
+    [focusedGame, displayedFen]
   );
 
   // Jump into a local variation by playing moves from an engine candidate line
@@ -1622,7 +2141,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       end: handleShortcutEnd,
       toggleEngine: handleShortcutToggleEngine,
     },
-    Boolean(selected && focusedGame)
+    Boolean(selected && focusedGame && !selectedPlayer)
   );
 
   const liveCount = useMemo(
@@ -1636,41 +2155,456 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     return activeItems;
   }, [filter, activeItems, upcomingItems]);
 
+  const selectedRoundIndex = useMemo(() => {
+    if (!selected) return -1;
+    return tourRounds.findIndex((r) => r.id === selected.round.id);
+  }, [tourRounds, selected?.round.id]);
+
+  // Lazy-fetch prior rounds (0 .. selectedRoundIndex - 1) for cumulative Standings totals
+  useEffect(() => {
+    standingsAbortRef.current?.abort();
+    standingsAbortRef.current = null;
+
+    if (subTab !== 'standings' || !selected || selectedRoundIndex <= 0) {
+      setLoadingStandingsRounds(false);
+      return;
+    }
+
+    const toFetch = tourRounds
+      .slice(0, selectedRoundIndex)
+      .filter((r) => {
+        if (roundCacheRef.current.has(r.id)) return false;
+        const st = getRoundStatus(r);
+        return st === 'closed' || st === 'live';
+      });
+
+    if (toFetch.length === 0) {
+      setLoadingStandingsRounds(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    standingsAbortRef.current = controller;
+    setLoadingStandingsRounds(true);
+
+    void (async () => {
+      for (const r of toFetch) {
+        if (controller.signal.aborted) break;
+        const res = await fetchBroadcastRound(r.id, { signal: controller.signal });
+        if (controller.signal.aborted) break;
+        if (res.ok) {
+          roundCacheRef.current.set(res.data.round.id, res.data);
+          setRoundCacheVersion((v) => v + 1);
+        }
+      }
+      if (!controller.signal.aborted) {
+        setLoadingStandingsRounds(false);
+      }
+    })();
+
+    return () => {
+      controller.abort();
+      if (standingsAbortRef.current === controller) {
+        standingsAbortRef.current = null;
+      }
+    };
+  }, [subTab, selected?.tour?.id, selected?.round?.id, selectedRoundIndex, tourRounds]);
+
   const standings = useMemo(() => {
     const map = new Map<
       string,
-      { name: string; title?: string; rating?: number; fed?: string; score: number; games: number }
+      {
+        name: string;
+        title?: string;
+        rating?: number;
+        fed?: string;
+        roundScore: number | null;
+        totalScore: number;
+        played: number;
+      }
     >();
-    for (const g of roundDetail?.games || []) {
-      const [w, b] = g.players;
-      if (!w || !b) continue;
-      if (!map.has(w.name)) {
-        map.set(w.name, { name: w.name, title: w.title, rating: w.rating, fed: w.fed, score: 0, games: 0 });
+
+    const ensurePlayer = (p: { name: string; title?: string; rating?: number; fed?: string }) => {
+      const key = normalizePlayerName(p.name) || p.name;
+      let entry = map.get(key);
+      if (!entry) {
+        entry = {
+          name: p.name,
+          title: p.title,
+          rating: p.rating,
+          fed: p.fed,
+          roundScore: null,
+          totalScore: 0,
+          played: 0,
+        };
+        map.set(key, entry);
+      } else {
+        if (!entry.title && p.title) entry.title = p.title;
+        if (!entry.rating && p.rating) entry.rating = p.rating;
+        if (!entry.fed && p.fed) entry.fed = p.fed;
       }
-      if (!map.has(b.name)) {
-        map.set(b.name, { name: b.name, title: b.title, rating: b.rating, fed: b.fed, score: 0, games: 0 });
-      }
-      const wr = map.get(w.name)!;
-      const br = map.get(b.name)!;
-      if (g.status === '1-0') {
-        wr.score += 1;
-        wr.games += 1;
-        br.games += 1;
-      } else if (g.status === '0-1') {
-        br.score += 1;
-        wr.games += 1;
-        br.games += 1;
-      } else if (g.status === '1/2-1/2') {
-        wr.score += 0.5;
-        br.score += 0.5;
-        wr.games += 1;
-        br.games += 1;
+      return entry;
+    };
+
+    const currentTourId = selected?.tour?.id;
+    const currentRoundId = selected?.round?.id;
+    const roundsUpToSelected: BroadcastRound[] =
+      selectedRoundIndex >= 0
+        ? tourRounds.slice(0, selectedRoundIndex + 1)
+        : selected
+          ? [selected.round]
+          : [];
+
+    for (const r of roundsUpToSelected) {
+      const detail =
+        r.id === roundDetail?.round?.id
+          ? roundDetail
+          : roundCacheRef.current.get(r.id);
+      if (!detail) continue;
+      if (currentTourId && detail.tour?.id && detail.tour.id !== currentTourId) continue;
+
+      const isCurrentRound = r.id === currentRoundId;
+
+      for (const g of detail.games) {
+        const [w, b] = g.players;
+        if (!w || !b) continue;
+        const wr = ensurePlayer(w);
+        const br = ensurePlayer(b);
+
+        if (g.status === '1-0') {
+          wr.totalScore += 1;
+          wr.played += 1;
+          br.played += 1;
+          if (isCurrentRound) {
+            wr.roundScore = (wr.roundScore ?? 0) + 1;
+            br.roundScore = br.roundScore ?? 0;
+          }
+        } else if (g.status === '0-1') {
+          br.totalScore += 1;
+          wr.played += 1;
+          br.played += 1;
+          if (isCurrentRound) {
+            wr.roundScore = wr.roundScore ?? 0;
+            br.roundScore = (br.roundScore ?? 0) + 1;
+          }
+        } else if (g.status === '1/2-1/2') {
+          wr.totalScore += 0.5;
+          br.totalScore += 0.5;
+          wr.played += 1;
+          br.played += 1;
+          if (isCurrentRound) {
+            wr.roundScore = (wr.roundScore ?? 0) + 0.5;
+            br.roundScore = (br.roundScore ?? 0) + 0.5;
+          }
+        }
       }
     }
+
+    // Prefer official Lichess tournament standings (covers all boards, incl. split Boards 1-30 / 31+)
+    if (officialPlayers && officialPlayers.length > 0) {
+      return officialPlayers
+        .map((p) => {
+          const key = normalizePlayerName(p.name) || p.name;
+          const computed = map.get(key);
+          return {
+            name: p.name,
+            title: p.title ?? computed?.title,
+            rating: p.rating ?? computed?.rating,
+            fed: p.fed ?? computed?.fed,
+            roundScore: computed?.roundScore ?? null,
+            totalScore: p.score,
+            played: p.played,
+          };
+        })
+        .sort(
+          (a, b) =>
+            b.totalScore - a.totalScore ||
+            (b.rating || 0) - (a.rating || 0) ||
+            a.name.localeCompare(b.name)
+        );
+    }
+
     return Array.from(map.values()).sort(
-      (a, b) => b.score - a.score || (b.rating || 0) - (a.rating || 0)
+      (a, b) =>
+        b.totalScore - a.totalScore ||
+        (b.rating || 0) - (a.rating || 0) ||
+        a.name.localeCompare(b.name)
     );
-  }, [roundDetail]);
+  }, [officialPlayers, roundDetail, selected, selectedRoundIndex, tourRounds, roundCacheVersion]);
+
+  const playerTournamentMatches = useMemo(() => {
+    if (!selectedPlayer || !selected) {
+      return { matches: [] as Array<{
+        round: BroadcastRound;
+        roundLabel: string;
+        game: BroadcastGame;
+        color: 'w' | 'b';
+        opponent: { name: string; title?: string; rating?: number; fed?: string };
+        outcome: 'W' | 'D' | 'L' | 'LIVE';
+      }>, score: 0, finishedGames: 0 };
+    }
+
+    const targetNorm = normalizePlayerName(selectedPlayer.name);
+    const orderedRounds = tourRounds.length > 0 ? tourRounds : [selected.round];
+    const seenRoundIds = new Set<string>();
+    const roundList: Array<{ round: BroadcastRound; idx: number }> = [];
+    orderedRounds.forEach((r, idx) => {
+      seenRoundIds.add(r.id);
+      roundList.push({ round: r, idx });
+    });
+    if (!seenRoundIds.has(selected.round.id)) {
+      roundList.push({ round: selected.round, idx: roundList.length });
+    }
+
+    const matches: Array<{
+      round: BroadcastRound;
+      roundLabel: string;
+      game: BroadcastGame;
+      color: 'w' | 'b';
+      opponent: { name: string; title?: string; rating?: number; fed?: string };
+      outcome: 'W' | 'D' | 'L' | 'LIVE';
+    }> = [];
+    let score = 0;
+    let finishedGames = 0;
+
+    const currentTourIdForPlayer = selected?.tour?.id;
+    for (const { round, idx } of roundList) {
+      const detail =
+        round.id === roundDetail?.round?.id
+          ? roundDetail
+          : roundCacheRef.current.get(round.id);
+      if (!detail) continue;
+      if (currentTourIdForPlayer && detail.tour?.id && detail.tour.id !== currentTourIdForPlayer) continue;
+
+      for (const g of detail.games) {
+        const [w, b] = g.players;
+        const isWhite = w && normalizePlayerName(w.name) === targetNorm;
+        const isBlack = b && normalizePlayerName(b.name) === targetNorm;
+        if (!isWhite && !isBlack) continue;
+
+        const color: 'w' | 'b' = isWhite ? 'w' : 'b';
+        const opponent = isWhite ? b : w;
+        let outcome: 'W' | 'D' | 'L' | 'LIVE' = 'LIVE';
+        if (g.status === '1-0') {
+          outcome = isWhite ? 'W' : 'L';
+          score += isWhite ? 1 : 0;
+          finishedGames += 1;
+        } else if (g.status === '0-1') {
+          outcome = isBlack ? 'W' : 'L';
+          score += isBlack ? 1 : 0;
+          finishedGames += 1;
+        } else if (g.status === '1/2-1/2') {
+          outcome = 'D';
+          score += 0.5;
+          finishedGames += 1;
+        }
+
+        matches.push({
+          round,
+          roundLabel: formatRoundShortLabel(round.name, idx),
+          game: g,
+          color,
+          opponent: opponent || { name: isWhite ? 'Black' : 'White' },
+          outcome,
+        });
+      }
+    }
+
+    return { matches, score, finishedGames };
+  }, [selectedPlayer, selected, tourRounds, roundDetail, roundCacheVersion]);
+
+  const playerMatchesModal = selectedPlayer && selected ? (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs"
+      onClick={() => setSelectedPlayer(null)}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fw-player-modal-title"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[85vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+        style={{
+          backgroundColor: 'var(--surface)',
+          borderColor: 'var(--line)',
+          color: 'var(--text)',
+        }}
+      >
+        <div
+          className="flex items-start justify-between gap-3 px-4 py-3.5 border-b"
+          style={{ borderColor: 'var(--line)' }}
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              {selectedPlayer.title && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-extrabold text-[10px]">
+                  {selectedPlayer.title}
+                </span>
+              )}
+              <h2
+                id="fw-player-modal-title"
+                className="text-base font-bold truncate"
+                style={{ color: 'var(--text)' }}
+              >
+                {selectedPlayer.name}
+              </h2>
+              {selectedPlayer.rating ? (
+                <span className="font-mono text-xs" style={{ color: 'var(--muted)' }}>
+                  {selectedPlayer.rating}
+                </span>
+              ) : null}
+              {selectedPlayer.fed ? (
+                <span
+                  className="px-1.5 py-0.5 rounded border font-mono text-[10px]"
+                  style={{
+                    backgroundColor: 'var(--surface-inset)',
+                    borderColor: 'var(--line)',
+                    color: 'var(--muted)',
+                  }}
+                >
+                  {selectedPlayer.fed}
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-1 flex items-center gap-2 text-xs" style={{ color: 'var(--muted)' }}>
+              <span className="truncate">{selected.tour.name}</span>
+              <span>·</span>
+              <span className="font-mono font-bold tabular-nums" style={{ color: 'var(--accent)' }}>
+                Score: {playerTournamentMatches.score}/{playerTournamentMatches.finishedGames}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedPlayer(null)}
+            aria-label="Close player matches"
+            className="w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer transition hover:opacity-85"
+            style={{
+              backgroundColor: 'var(--surface-raised)',
+              borderColor: 'var(--line)',
+              color: 'var(--text)',
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2">
+          {loadingPlayerRounds && (
+            <div
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px]"
+              style={{ backgroundColor: 'var(--surface-inset)', color: 'var(--muted)' }}
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" style={{ color: 'var(--accent)' }} />
+              <span>Loading past tournament rounds…</span>
+            </div>
+          )}
+
+          {playerTournamentMatches.matches.length === 0 ? (
+            <div
+              className="py-8 text-center text-xs"
+              style={{ color: 'var(--muted)' }}
+            >
+              {loadingPlayerRounds
+                ? 'Searching tournament rounds…'
+                : 'No games found in loaded rounds yet.'}
+            </div>
+          ) : (
+            playerTournamentMatches.matches.map((m) => {
+              const badgeStyle =
+                m.outcome === 'W'
+                  ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                  : m.outcome === 'L'
+                    ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                    : m.outcome === 'D'
+                      ? 'bg-slate-500/20 text-[var(--muted)] border-[var(--line)]'
+                      : 'bg-rose-500/15 text-rose-400 border-rose-500/35';
+
+              return (
+                <div
+                  key={`${m.round.id}-${m.game.id}`}
+                  className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-xs"
+                  style={{
+                    backgroundColor: 'var(--surface-inset)',
+                    borderColor: 'var(--line)',
+                  }}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span
+                      className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold shrink-0 border"
+                      style={{
+                        backgroundColor: 'var(--surface)',
+                        borderColor: 'var(--line)',
+                        color: 'var(--muted)',
+                      }}
+                      title={m.round.name}
+                    >
+                      {m.roundLabel}
+                    </span>
+                    <span
+                      className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                        m.color === 'w'
+                          ? 'bg-slate-100 border-slate-400'
+                          : 'bg-slate-900 border-slate-500'
+                      }`}
+                      title={m.color === 'w' ? 'Played White' : 'Played Black'}
+                      aria-label={m.color === 'w' ? 'White' : 'Black'}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                        <span className="font-normal mr-1" style={{ color: 'var(--muted)' }}>
+                          vs
+                        </span>
+                        {m.opponent.title ? (
+                          <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
+                            {m.opponent.title}
+                          </span>
+                        ) : null}
+                        {m.opponent.name}
+                        {m.opponent.rating ? (
+                          <span className="ml-1 font-mono text-[11px] font-normal" style={{ color: 'var(--muted)' }}>
+                            ({m.opponent.rating})
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded border font-mono text-[10px] font-extrabold ${badgeStyle}`}
+                    >
+                      {m.outcome}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetRound = m.round;
+                        const targetGameId = m.game.id;
+                        setSelectedPlayer(null);
+                        if (targetRound.id !== selected.round.id) {
+                          const cached = roundCacheRef.current.get(targetRound.id) || null;
+                          setRoundDetail(cached);
+                          setSelected({ tour: selected.tour, round: targetRound });
+                        }
+                        setFocusedGameId(targetGameId);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition hover:brightness-110"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--on-accent)',
+                      }}
+                    >
+                      Open Game
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   const staleBanner = (staleError || isOffline) && roundDetail ? (
     <div
@@ -1689,7 +2623,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: 'var(--warn)' }} />
         )}
         <span className="truncate">
-          Showing last received positions. {getErrorHint(staleError, isOffline)}
+          Stale data — {getErrorHint(staleError, isOffline)}
         </span>
       </div>
       <button
@@ -1709,7 +2643,11 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   ) : null;
 
   if (selected && focusedGame) {
-    const games = roundDetail?.games || [];
+    const games = (roundDetail?.games || []).map((g) => {
+      if (g.status !== '*' || roundPgnGames.length === 0) return g;
+      const m = matchPgnGame(roundPgnGames, g);
+      return m?.result && m.result !== '*' ? { ...g, status: m.result as BroadcastGame['status'] } : g;
+    });
     const idx = games.findIndex((g) => g.id === focusedGame.id);
     const [w, b] = focusedGame.players;
     const isLive = focusedGame.status === '*';
@@ -1756,7 +2694,21 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                         {b.title}
                       </span>
                     )}
-                    <span className="font-bold text-[var(--text)] truncate">{b?.name || 'Black'}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenPlayerModal({
+                          name: b?.name || 'Black',
+                          title: b?.title,
+                          rating: b?.rating,
+                          fed: b?.fed,
+                        })
+                      }
+                      className="font-bold text-[var(--text)] truncate hover:underline cursor-pointer text-left"
+                      title="View player tournament matches"
+                    >
+                      {b?.name || 'Black'}
+                    </button>
                     {b?.rating ? (
                       <span className="text-[var(--muted)] font-mono text-[11px] shrink-0">{b.rating}</span>
                     ) : null}
@@ -1806,7 +2758,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   allowedColor="both"
                   lastMove={displayedLastMove}
                   bestMoveArrow={bestMoveArrow}
-                  moveBadge={currentBoardMoveBadge}
+                  moveBadge={engineEnabled ? currentBoardMoveBadge : null}
                   gameResult={
                     !inVariation &&
                     !isViewingHistory &&
@@ -1839,7 +2791,21 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                         {w.title}
                       </span>
                     )}
-                    <span className="font-bold text-[var(--text)] truncate">{w?.name || 'White'}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenPlayerModal({
+                          name: w?.name || 'White',
+                          title: w?.title,
+                          rating: w?.rating,
+                          fed: w?.fed,
+                        })
+                      }
+                      className="font-bold text-[var(--text)] truncate hover:underline cursor-pointer text-left"
+                      title="View player tournament matches"
+                    >
+                      {w?.name || 'White'}
+                    </button>
                     {w?.rating ? (
                       <span className="text-[var(--muted)] font-mono text-[11px] shrink-0">{w.rating}</span>
                     ) : null}
@@ -1933,8 +2899,24 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   disabled={!matchedPgnGame}
                   onClick={() => void handleCopyPgn()}
                   className="fw-compact-btn w-8 h-8 flex items-center justify-center rounded-lg bg-[var(--surface)] hover:bg-[var(--surface-raised)] disabled:opacity-35 border border-[var(--line)] text-[var(--text)] cursor-pointer transition"
-                  title={copyError ? 'Copy PGN failed' : copiedPgn ? 'Copied PGN!' : 'Copy game PGN'}
-                  aria-label={copyError ? 'Copy PGN failed' : copiedPgn ? 'PGN copied' : 'Copy game PGN'}
+                  title={
+                    !matchedPgnGame
+                      ? 'PGN syncing…'
+                      : copyError
+                        ? 'Copy PGN failed'
+                        : copiedPgn
+                          ? 'Copied PGN!'
+                          : 'Copy game PGN'
+                  }
+                  aria-label={
+                    !matchedPgnGame
+                      ? 'PGN syncing'
+                      : copyError
+                        ? 'Copy PGN failed'
+                        : copiedPgn
+                          ? 'PGN copied'
+                          : 'Copy game PGN'
+                  }
                 >
                   {copiedPgn ? (
                     <Check className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
@@ -1950,7 +2932,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                     disabled={!matchedPgnGame}
                     onClick={() => matchedPgnGame && onOpenPgn(matchedPgnGame.rawPgn)}
                     className="fw-compact-btn h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] hover:brightness-110 disabled:opacity-35 border border-[var(--accent)] text-[11px] font-semibold text-[var(--accent)] flex items-center gap-1 cursor-pointer transition whitespace-nowrap"
-                    title="Open in full Review / Analysis"
+                    title={matchedPgnGame ? 'Open in Review' : 'PGN syncing…'}
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     Review
@@ -2035,7 +3017,75 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   ) : engineError ? (
                     <div className="text-[11px] text-amber-300/90 py-0.5">{engineError}</div>
                   ) : (
-                    <div className="text-[11px] text-[var(--muted)] py-0.5">No candidate lines.</div>
+                    <div className="text-[11px] text-[var(--muted)] py-0.5">No lines.</div>
+                  )}
+                </div>
+              )}
+
+              {/* Live Syzygy 7-Piece Endgame Tablebase Pill / Card */}
+              {isTablebaseEligible && (
+                <div className="border-t border-[var(--line)] pt-2 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[var(--text)] flex items-center gap-1.5">
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                        aria-hidden="true"
+                      />
+                      Tablebase
+                      <span className="font-mono text-[10px] font-normal text-[var(--muted)]">
+                        {displayedPieceCount} pcs
+                      </span>
+                    </span>
+                    {tablebaseLoading ? (
+                      <span className="flex items-center gap-1 text-[10px] text-[var(--muted)]">
+                        <Loader2 className="w-3 h-3 animate-spin" style={{ color: 'var(--accent)' }} />
+                        Lookup…
+                      </span>
+                    ) : tablebaseResult ? (
+                      (() => {
+                        const tb = formatTablebaseOutcome(tablebaseResult);
+                        const pillCls =
+                          tb.tone === 'win'
+                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                            : tb.tone === 'loss'
+                              ? 'bg-rose-500/20 text-rose-400 border-rose-500/40'
+                              : 'bg-slate-500/20 text-[var(--muted)] border-[var(--line)]';
+                        return (
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-bold font-mono tabular-nums ${pillCls}`}
+                          >
+                            {tb.label}
+                            {tb.detail ? ` ${tb.detail}` : ''}
+                          </span>
+                        );
+                      })()
+                    ) : tablebaseError ? (
+                      <span className="text-[10px] text-[var(--muted)]">Unavailable</span>
+                    ) : null}
+                  </div>
+                  {tablebaseResult && tablebaseResult.moves.length > 0 && (
+                    <div className="grid grid-cols-1 gap-1">
+                      {tablebaseResult.moves.slice(0, 3).map((mv) => {
+                        const badge = formatTablebaseMoveBadge(mv);
+                        return (
+                          <button
+                            key={mv.uci}
+                            type="button"
+                            onClick={() => handleJumpToTablebaseMove(mv)}
+                            className="w-full text-left px-2 py-1 rounded-lg bg-[var(--surface-inset)] hover:bg-[var(--surface-raised)] border border-transparent hover:border-emerald-500/40 flex items-center justify-between gap-2 cursor-pointer transition"
+                            title="Play this exact tablebase move as a local variation"
+                          >
+                            <span className="font-mono font-bold text-[11px] text-[var(--text)]">
+                              {mv.san}
+                            </span>
+                            <span className={`font-mono text-[10px] font-semibold tabular-nums ${badge.className}`}>
+                              {badge.text}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}
@@ -2152,7 +3202,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
 
               {moveRows.length === 0 ? (
                 <div className="min-h-[260px] flex items-center justify-center text-[11px] text-[var(--muted)] py-4 text-center">
-                  No move history published yet.
+                  No moves yet.
                 </div>
               ) : (
                 <div
@@ -2185,9 +3235,10 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           }`}
                         >
                           <span className="truncate">{row.white.move.san}</span>
-                          {renderMoveListBadge(
-                            moveBadgesRef.current.get(`${focusedGame.id}:${row.white.index}`)
-                          )}
+                          {engineEnabled &&
+                            renderMoveListBadge(
+                              moveBadgesRef.current.get(`${focusedGame.id}:${row.white.index}`)
+                            )}
                         </button>
                       ) : (
                         <span className="px-2 py-0.5 text-[var(--subtle)]">…</span>
@@ -2212,9 +3263,10 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           }`}
                         >
                           <span className="truncate">{row.black.move.san}</span>
-                          {renderMoveListBadge(
-                            moveBadgesRef.current.get(`${focusedGame.id}:${row.black.index}`)
-                          )}
+                          {engineEnabled &&
+                            renderMoveListBadge(
+                              moveBadgesRef.current.get(`${focusedGame.id}:${row.black.index}`)
+                            )}
                         </button>
                       ) : (
                         <span />
@@ -2255,7 +3307,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   <div className="text-[10px] font-semibold truncate" style={{ color: 'var(--text)' }}>
                     {g.players[1]?.name}
                   </div>
-                  <MiniBoard fen={g.fen} lastMove={g.lastMove} />
+                  <MiniBoard fen={g.fen} lastMove={g.lastMove} status={g.status} />
                   <div className="flex items-center justify-between gap-1 text-[10px]">
                     <span className="font-semibold truncate" style={{ color: 'var(--text)' }}>
                       {g.players[0]?.name}
@@ -2279,12 +3331,17 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             })}
           </div>
         </div>
+        {playerMatchesModal}
       </div>
     );
   }
 
   if (selected) {
-    const games = roundDetail?.games || [];
+    const games = (roundDetail?.games || []).map((g) => {
+      if (g.status !== '*' || roundPgnGames.length === 0) return g;
+      const m = matchPgnGame(roundPgnGames, g);
+      return m?.result && m.result !== '*' ? { ...g, status: m.result as BroadcastGame['status'] } : g;
+    });
     const ongoing = selected.round.ongoing || roundDetail?.round?.ongoing;
 
     return (
@@ -2293,32 +3350,39 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           className="flex flex-wrap items-center justify-between gap-3 border rounded-2xl p-4"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg font-bold truncate" style={{ color: 'var(--text)' }}>
-                {selected.tour.name}
-              </h1>
-              {ongoing && (
-                <span
-                  className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
-                  style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
-                  LIVE
-                </span>
-              )}
+          <div className="flex items-center gap-3 min-w-0">
+            <TourImage
+              src={roundDetail?.round?.image || selected.round.image || selected.tour.image}
+              alt={selected.tour.name}
+              className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[var(--line)]"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-lg font-bold truncate" style={{ color: 'var(--text)' }}>
+                  {selected.tour.name}
+                </h1>
+                {ongoing && (
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shrink-0"
+                    style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
+                    LIVE
+                  </span>
+                )}
+              </div>
+              <p className="text-xs mt-0.5 font-medium" style={{ color: 'var(--accent)' }}>
+                {selected.round.name}
+                {selected.tour.info?.tc ? ` · ${selected.tour.info.tc}` : ''}
+                {selected.tour.info?.location ? ` · ${selected.tour.info.location}` : ''}
+              </p>
             </div>
-            <p className="text-xs mt-0.5 font-medium" style={{ color: 'var(--accent)' }}>
-              {selected.round.name}
-              {selected.tour.info?.tc ? ` · ${selected.tour.info.tc}` : ''}
-              {selected.tour.info?.location ? ` · ${selected.tour.info.location}` : ''}
-            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={manualRefreshRound}
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
                 borderColor: 'var(--line)',
@@ -2337,8 +3401,10 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                 setFocusedGameId(null);
                 setRoundError(null);
                 setStaleError(null);
+                setTourRounds([]);
+                setSelectedPlayer(null);
               }}
-              className="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               style={{
                 backgroundColor: 'var(--surface-raised)',
                 borderColor: 'var(--line)',
@@ -2349,6 +3415,59 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             </button>
           </div>
         </div>
+
+        {/* Horizontal scrollable Round Switcher (Closed / Live / Upcoming) */}
+        {(tourRounds.length > 1 || loadingTourRounds) && (
+          <nav
+            aria-label="Tournament rounds"
+            className="fw-no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 -mt-1"
+          >
+            {tourRounds.length > 0 ? (
+              tourRounds.map((r, rIdx) => {
+                const isActive = r.id === selected.round.id;
+                const status = getRoundStatus(r);
+                const label = formatRoundShortLabel(r.name, rIdx);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    aria-current={isActive ? 'true' : undefined}
+                    title={`${r.name} (${status === 'live' ? 'Live' : status === 'closed' ? 'Finished' : 'Upcoming'})`}
+                    onClick={() => handleSelectRound(r)}
+                    className={`fw-round-pill shrink-0 px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                      isActive
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]'
+                        : 'bg-[var(--surface)] border-[var(--line)] text-[var(--text)] hover:bg-[var(--surface-raised)]'
+                    }`}
+                  >
+                    {status === 'live' ? (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : status === 'closed' ? (
+                      <Check
+                        className="w-3 h-3 text-[var(--muted)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full border border-[var(--muted)] shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{label}</span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="flex items-center gap-1.5 text-[11px] px-1" style={{ color: 'var(--muted)' }}>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent)' }} />
+                <span>Loading rounds…</span>
+              </div>
+            )}
+          </nav>
+        )}
 
         <div
           role="tablist"
@@ -2414,7 +3533,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             <Loader2 className="w-5 h-5 animate-spin" style={{ color: 'var(--accent)' }} />
             Loading live boards…
           </div>
-        ) : !roundDetail && roundError ? null : games.length === 0 ? (
+        ) : !roundDetail && roundError ? null : games.length === 0 && subTab !== 'standings' ? (
           <div
             className="border rounded-2xl p-8 text-center text-xs flex flex-col items-center gap-3"
             style={{
@@ -2423,7 +3542,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
               color: 'var(--muted)',
             }}
           >
-            <span>No live boards published for this round yet. Check back shortly or refresh.</span>
+            <span>No boards published yet.</span>
             <button
               type="button"
               onClick={manualRefreshRound}
@@ -2445,15 +3564,36 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
               const isLive = g.status === '*';
               const turn = getFenTurn(g.fen);
               return (
-                <button
+                <div
                   key={g.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setFocusedGameId(g.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setFocusedGameId(g.id);
+                    }
+                  }}
                   className="text-left border rounded-2xl p-3 flex flex-col gap-2 cursor-pointer transition-colors"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenPlayerModal({
+                          name: b?.name || 'Black',
+                          title: b?.title,
+                          rating: b?.rating,
+                          fed: b?.fed,
+                        });
+                      }}
+                      className="truncate font-semibold hover:underline cursor-pointer text-left min-w-0"
+                      style={{ color: 'var(--text)' }}
+                      title="View player tournament matches"
+                    >
                       {b?.title ? (
                         <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
                           {b.title}
@@ -2465,7 +3605,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           {b.rating}
                         </span>
                       ) : null}
-                    </span>
+                    </button>
                     <ClockDisplay
                       baseClockCs={b?.clock}
                       fetchedAt={fetchedAt}
@@ -2474,10 +3614,24 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                     />
                   </div>
 
-                  <MiniBoard fen={g.fen} lastMove={g.lastMove} />
+                  <MiniBoard fen={g.fen} lastMove={g.lastMove} status={g.status} />
 
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenPlayerModal({
+                          name: w?.name || 'White',
+                          title: w?.title,
+                          rating: w?.rating,
+                          fed: w?.fed,
+                        });
+                      }}
+                      className="truncate font-semibold hover:underline cursor-pointer text-left min-w-0"
+                      style={{ color: 'var(--text)' }}
+                      title="View player tournament matches"
+                    >
                       {w?.title ? (
                         <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
                           {w.title}
@@ -2489,7 +3643,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           {w.rating}
                         </span>
                       ) : null}
-                    </span>
+                    </button>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {typeof w?.clock === 'number' && (
                         <ClockDisplay
@@ -2511,7 +3665,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                       </span>
                     </div>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -2523,10 +3677,17 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             {games.map((g, idx) => {
               const [w, b] = g.players;
               return (
-                <button
+                <div
                   key={g.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setFocusedGameId(g.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setFocusedGameId(g.id);
+                    }
+                  }}
                   className="w-full text-left px-4 py-3 border-b last:border-b-0 flex items-center justify-between gap-3 text-xs cursor-pointer transition-colors"
                   style={{ borderColor: 'var(--line)' }}
                 >
@@ -2534,7 +3695,21 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                     {idx + 1}
                   </span>
                   <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-1">
-                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenPlayerModal({
+                          name: w?.name || 'White',
+                          title: w?.title,
+                          rating: w?.rating,
+                          fed: w?.fed,
+                        });
+                      }}
+                      className="truncate font-semibold hover:underline cursor-pointer text-left"
+                      style={{ color: 'var(--text)' }}
+                      title="View player tournament matches"
+                    >
                       {w?.title ? (
                         <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
                           {w.title}
@@ -2546,8 +3721,22 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           ({w.rating})
                         </span>
                       ) : null}
-                    </span>
-                    <span className="truncate font-semibold" style={{ color: 'var(--text)' }}>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenPlayerModal({
+                          name: b?.name || 'Black',
+                          title: b?.title,
+                          rating: b?.rating,
+                          fed: b?.fed,
+                        });
+                      }}
+                      className="truncate font-semibold hover:underline cursor-pointer text-left"
+                      style={{ color: 'var(--text)' }}
+                      title="View player tournament matches"
+                    >
                       {b?.title ? (
                         <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
                           {b.title}
@@ -2559,7 +3748,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                           ({b.rating})
                         </span>
                       ) : null}
-                    </span>
+                    </button>
                   </div>
                   <span
                     className="font-mono font-bold px-2 py-0.5 rounded shrink-0"
@@ -2571,7 +3760,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   >
                     {g.status === '*' ? 'LIVE' : g.status}
                   </span>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -2584,13 +3773,22 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
               color: 'var(--muted)',
             }}
           >
-            Standings will appear once players and results are published for this round.
+            Standings will appear once results are published.
           </div>
         ) : (
           <div
             className="border rounded-2xl overflow-x-auto"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
           >
+            {loadingStandingsRounds && (
+              <div
+                className="flex items-center gap-2 px-4 py-2 border-b text-[11px]"
+                style={{ borderColor: 'var(--line)', backgroundColor: 'var(--surface-inset)', color: 'var(--muted)' }}
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" style={{ color: 'var(--accent)' }} />
+                <span>Calculating cumulative scores through {selected.round.name}…</span>
+              </div>
+            )}
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr
@@ -2599,51 +3797,95 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                 >
                   <th scope="col" className="w-10 px-4 py-2.5">#</th>
                   <th scope="col" className="px-4 py-2.5">Player</th>
-                  <th scope="col" className="w-20 px-4 py-2.5 text-right">Rating</th>
-                  <th scope="col" className="w-20 px-4 py-2.5 text-right">Score</th>
+                  <th scope="col" className="w-20 px-4 py-2.5 text-right whitespace-nowrap">Rating</th>
+                  <th scope="col" className="w-16 px-4 py-2.5 text-right whitespace-nowrap">Rd</th>
+                  <th scope="col" className="min-w-[92px] px-4 py-2.5 text-right whitespace-nowrap">Total</th>
                 </tr>
               </thead>
               <tbody>
-                {standings.map((p, idx) => (
-                  <tr
-                    key={p.name}
-                    className="border-b last:border-b-0 text-xs"
-                    style={{ borderColor: 'var(--line)' }}
-                  >
-                    <td className="px-4 py-2.5 font-mono tabular-nums" style={{ color: 'var(--muted)' }}>
-                      {idx + 1}
-                    </td>
-                    <td className="px-4 py-2.5 font-semibold" style={{ color: 'var(--text)' }}>
-                      {p.title ? (
-                        <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
-                          {p.title}
-                        </span>
-                      ) : null}
-                      {p.name}
-                      {p.fed ? (
-                        <span className="ml-1.5 text-[10px]" style={{ color: 'var(--subtle)' }}>
-                          {p.fed}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td
-                      className="px-4 py-2.5 text-right font-mono tabular-nums"
-                      style={{ color: 'var(--muted)' }}
+                {standings.map((p, idx) => {
+                  const rdText =
+                    p.roundScore === null
+                      ? '—'
+                      : p.roundScore === 0.5
+                        ? '½'
+                        : Number.isInteger(p.roundScore)
+                          ? String(p.roundScore)
+                          : p.roundScore.toFixed(1);
+                  const totalText = Number.isInteger(p.totalScore)
+                    ? String(p.totalScore)
+                    : p.totalScore.toFixed(1);
+                  const rdColor =
+                    p.roundScore === null
+                      ? 'var(--subtle)'
+                      : p.roundScore > 0.5
+                        ? '#34d399'
+                        : p.roundScore === 0
+                          ? '#fb7185'
+                          : 'var(--muted)';
+                  return (
+                    <tr
+                      key={p.name}
+                      className="border-b last:border-b-0 text-xs"
+                      style={{ borderColor: 'var(--line)' }}
                     >
-                      {p.rating || '—'}
-                    </td>
-                    <td
-                      className="px-4 py-2.5 text-right font-mono font-bold tabular-nums"
-                      style={{ color: 'var(--accent)' }}
-                    >
-                      {p.score}/{p.games}
-                    </td>
-                  </tr>
-                ))}
+                      <td className="px-4 py-2.5 font-mono tabular-nums" style={{ color: 'var(--muted)' }}>
+                        {idx + 1}
+                      </td>
+                      <td className="px-4 py-2.5 font-semibold" style={{ color: 'var(--text)' }}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenPlayerModal({
+                              name: p.name,
+                              title: p.title,
+                              rating: p.rating,
+                              fed: p.fed,
+                            })
+                          }
+                          className="hover:underline cursor-pointer text-left font-semibold"
+                          style={{ color: 'var(--text)' }}
+                          title="View player tournament matches"
+                        >
+                          {p.title ? (
+                            <span className="mr-1 font-bold" style={{ color: 'var(--warn)' }}>
+                              {p.title}
+                            </span>
+                          ) : null}
+                          {p.name}
+                          {p.fed ? (
+                            <span className="ml-1.5 text-[10px]" style={{ color: 'var(--subtle)' }}>
+                              {p.fed}
+                            </span>
+                          ) : null}
+                        </button>
+                      </td>
+                      <td
+                        className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap"
+                        style={{ color: 'var(--muted)' }}
+                      >
+                        {p.rating || '—'}
+                      </td>
+                      <td
+                        className="px-4 py-2.5 text-right font-mono font-bold tabular-nums whitespace-nowrap"
+                        style={{ color: rdColor }}
+                      >
+                        {rdText}
+                      </td>
+                      <td
+                        className="px-4 py-2.5 text-right font-mono font-bold tabular-nums whitespace-nowrap"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        {totalText} / {p.played}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
+        {playerMatchesModal}
       </div>
     );
   }
@@ -2656,9 +3898,6 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             <Radio className="w-5 h-5" style={{ color: 'var(--accent)' }} />
             Broadcasts
           </h1>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
-            Live boards, pairings &amp; standings from official tournaments.
-          </p>
         </div>
 
         <button
@@ -2695,7 +3934,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             )}
             <span>
               {isOffline
-                ? 'You appear to be offline. Broadcast lists require an internet connection.'
+                ? 'Offline — reconnect to load broadcasts.'
                 : getErrorHint(topError, isOffline)}
             </span>
           </div>
@@ -2781,10 +4020,10 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         >
           <span>
             {filter === 'upcoming'
-              ? 'No upcoming tournaments are currently listed.'
+              ? 'No upcoming tournaments.'
               : filter === 'live'
-                ? 'No live rounds are playing right now.'
-                : 'No tournaments in this view right now.'}
+                ? 'No live rounds right now.'
+                : 'No tournaments found.'}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {filter === 'live' && activeItems.length > 0 && (
@@ -2828,37 +4067,74 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   setStaleError(null);
                   setSelected(item);
                 }}
-                className="text-left border rounded-2xl p-4 flex flex-col gap-2 cursor-pointer transition-colors"
+                className="text-left border rounded-2xl overflow-hidden flex flex-col cursor-pointer transition-colors"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div
-                    className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
-                  >
-                    <Trophy className="w-4 h-4" />
-                  </div>
-                  {isLive && (
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1"
-                      style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
-                      LIVE
-                    </span>
-                  )}
-                </div>
-                <div className="text-sm font-bold leading-snug" style={{ color: 'var(--text)' }}>
-                  {item.tour.name}
-                </div>
-                <div className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-                  {item.round.name}
-                </div>
-                {meta && (
-                  <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
-                    {meta}
+                {item.tour.image && (
+                  <div className="relative w-full h-24 overflow-hidden bg-[var(--surface-inset)]">
+                    <TourImage
+                      src={item.tour.image}
+                      alt={item.tour.name}
+                      className="w-full h-full object-cover"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center">
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center"
+                            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            <Trophy className="w-4 h-4" />
+                          </div>
+                        </div>
+                      }
+                    />
+                    {isLive && (
+                      <span
+                        className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-sm"
+                        style={{ backgroundColor: 'var(--danger)', color: '#ffffff' }}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
+                        LIVE
+                      </span>
+                    )}
                   </div>
                 )}
+                <div className="p-4 flex flex-col gap-2">
+                  {!item.tour.image && (
+                    <div className="flex items-start justify-between gap-2">
+                      <div
+                        className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                      >
+                        <Trophy className="w-4 h-4" />
+                      </div>
+                      {isLive && (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1"
+                          style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
+                          LIVE
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div className="text-sm font-bold leading-snug" style={{ color: 'var(--text)' }}>
+                    {item.tour.name}
+                  </div>
+                  <div className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+                    {item.round.name}
+                  </div>
+                  {item.tour.description && (
+                    <div className="text-[11px] line-clamp-2" style={{ color: 'var(--muted)' }}>
+                      {item.tour.description}
+                    </div>
+                  )}
+                  {meta && (
+                    <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
+                      {meta}
+                    </div>
+                  )}
+                </div>
               </button>
             );
           })}

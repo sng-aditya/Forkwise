@@ -464,9 +464,21 @@ export async function runFullGameAnalysis(
     gameId?: string;
     engineConfig?: EngineConfig;
     rules?: ClassificationRulesConfig;
+    signal?: AbortSignal;
   }
 ): Promise<GameAnalysisSummary | null> {
   if (moves.length === 0) return null;
+
+  const isCancelled = () => shouldAbort() || Boolean(options?.signal?.aborted);
+  if (isCancelled()) return null;
+
+  // Ensure any continuous live analysis search is stopped cleanly before batch review begins.
+  engine.stop();
+
+  const onSignalAbort = () => {
+    engine.stop();
+  };
+  options?.signal?.addEventListener('abort', onSignalAbort, { once: true });
 
   const gameId = options?.gameId || `game-${Date.now()}`;
   const requestedConfig = options?.engineConfig || DEFAULT_ENGINE_CONFIG;
@@ -483,11 +495,43 @@ export async function runFullGameAnalysis(
   const totalPositions = moves.length + 1;
   const fens = [moves[0].fenBefore, ...moves.map((m) => m.fenAfter)];
 
-  for (let i = 0; i < fens.length; i++) {
-    if (shouldAbort()) return null;
-    const res = await engine.evaluateOnce(fens[i], reviewConfig);
-    evals.push(res);
-    onProgress(i + 1, totalPositions);
+  try {
+    for (let i = 0; i < fens.length; i++) {
+      if (isCancelled()) {
+        engine.stop();
+        return null;
+      }
+      let res: PositionEvalResult;
+      try {
+        res = await engine.evaluateOnce(fens[i], reviewConfig);
+      } catch (err) {
+        if (
+          isCancelled() ||
+          (err instanceof Error && err.message.toLowerCase().includes('cancel'))
+        ) {
+          engine.stop();
+          return null;
+        }
+        // Fallback so a single stalled/failed position never hangs the entire review.
+        res = {
+          scoreCp: 0,
+          scoreMate: null,
+          bestMoveUci: '',
+          secondScoreCp: null,
+          principalVariation: [],
+          depth: 0,
+          timeMs: 0,
+        };
+      }
+      if (isCancelled()) {
+        engine.stop();
+        return null;
+      }
+      evals.push(res);
+      onProgress(i + 1, totalPositions);
+    }
+  } finally {
+    options?.signal?.removeEventListener('abort', onSignalAbort);
   }
 
   const opening = detectOpening(moves.map((m) => m.san));

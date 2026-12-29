@@ -14,7 +14,8 @@ export interface ChessBot {
 export const CHESS_BOTS: ChessBot[] = [
   { id: 'pip', name: 'Beginner', elo: 1000, tier: 'Beginner', tagline: 'Casual, learning pace', bg: '#0d9488', accent: '#99f6e4', shape: 'pawn' },
   { id: 'aria', name: 'Intermediate', elo: 1500, tier: 'Intermediate', tagline: 'Solid club player', bg: '#16a34a', accent: '#bbf7d0', shape: 'knight' },
-  { id: 'nova', name: 'Advanced', elo: 2100, tier: 'Advanced', tagline: 'Sharp & tactical', bg: '#4f46e5', accent: '#c7d2fe', shape: 'king' },
+  { id: 'vega', name: 'Master', elo: 2300, tier: 'Master', tagline: 'Strong tactical & positional', bg: '#d97706', accent: '#fde68a', shape: 'queen' },
+  { id: 'nova', name: 'Stockfish MAX', elo: 3500, tier: 'Grandmaster+', tagline: 'Full-strength · Unbeatable', bg: '#4f46e5', accent: '#c7d2fe', shape: 'king' },
 ];
 
 export const BotAvatar: React.FC<{ bot: ChessBot; className?: string }> = ({
