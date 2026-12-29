@@ -1,22 +1,61 @@
-/* Shared visual system */
+/* Shared visual system — canonical theme tokens */
 .fw-app {
-  --page: #111815;
-  --surface: #1b2520;
-  --surface-raised: #28372d;
-  --surface-inset: #151e19;
-  --line: #34443a;
-  --text: #f2f4ec;
-  --muted: #b4c2b7;
-  --subtle: #86938a;
-  --accent: #a8d58d;
-  --accent-hover: #c2dfaa;
-  --on-accent: #192318;
-  --accent-soft: #2b3b2d;
+  --page: #151719;
+  --surface: #202325;
+  --surface-raised: #2a2e31;
+  --surface-inset: #191b1d;
+  --line: #3e4549;
+  --line-strong: #596268;
+  --text: #f0f1ee;
+  --muted: #b1b7b4;
+  --subtle: #929a96;
+  --accent: #a9c99a;
+  --accent-hover: #bfd9b2;
+  --on-accent: #192219;
+  --accent-soft: #303c30;
+  --danger: #fca5a5;
   --danger-bg: #b91c1c;
   --on-danger: #ffffff;
+  --danger-soft: rgb(239 68 68 / 16%);
+  --warn: #fbbf24;
+  --warn-soft: rgb(245 158 11 / 14%);
+  /* Move-classification tokens (WCAG 2.2 AA >=4.5:1) */
+  --cls-best-fg: #a9d98c;
+  --cls-best-bg: #2f7a44;
+  --cls-best-on: #ffffff;
+  --cls-best-soft: rgb(47 122 68 / 20%);
+  --cls-inaccuracy-fg: #7dd3fc;
+  --cls-inaccuracy-bg: #0369a1;
+  --cls-inaccuracy-on: #ffffff;
+  --cls-inaccuracy-soft: rgb(3 105 161 / 22%);
+  --cls-mistake-fg: #fdba74;
+  --cls-mistake-bg: #c2410c;
+  --cls-mistake-on: #ffffff;
+  --cls-mistake-soft: rgb(194 65 12 / 22%);
+  --cls-blunder-fg: #fca5a5;
+  --cls-blunder-bg: #b91c1c;
+  --cls-blunder-on: #ffffff;
+  --cls-blunder-soft: rgb(185 28 28 / 22%);
+  --cls-book-fg: #d6c29f;
+  --cls-book-bg: #7c5c2e;
+  --cls-book-on: #ffffff;
+  --cls-book-soft: rgb(124 92 46 / 22%);
+  --cls-draw-fg: #fbbf24;
+  /* Scale & surface tokens */
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-pill: 9999px;
+  --shadow-card: 0 2px 10px rgb(0 0 0 / 22%);
+  --shadow-popover: 0 12px 32px rgb(0 0 0 / 30%);
+  --motion-fast: 150ms;
+  --motion-normal: 200ms;
+  --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: ui-monospace, SFMono-Regular, Consolas, monospace;
   background: var(--page) !important;
   color: var(--text);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }
 .fw-app.forkwise-light {
   --page: #f0f2ef;
@@ -32,7 +71,36 @@
   --accent-hover: #244b22;
   --on-accent: #ffffff;
   --accent-soft: #d9ebd5;
+  --danger: #b91c1c;
+  --danger-bg: #b91c1c;
+  --on-danger: #ffffff;
+  --danger-soft: rgb(185 28 28 / 10%);
+  --warn: #92400e;
+  --warn-soft: rgb(146 64 14 / 10%);
+  /* Move-classification tokens (light mode >=4.5:1 on #ffffff / #e9ede8) */
+  --cls-best-fg: #1f5c2d;
+  --cls-best-bg: #1f5c2d;
+  --cls-best-on: #ffffff;
+  --cls-best-soft: rgb(31 92 45 / 12%);
+  --cls-inaccuracy-fg: #0369a1;
+  --cls-inaccuracy-bg: #0369a1;
+  --cls-inaccuracy-on: #ffffff;
+  --cls-inaccuracy-soft: rgb(3 105 161 / 12%);
+  --cls-mistake-fg: #9a3412;
+  --cls-mistake-bg: #c2410c;
+  --cls-mistake-on: #ffffff;
+  --cls-mistake-soft: rgb(194 65 12 / 12%);
+  --cls-blunder-fg: #991b1b;
+  --cls-blunder-bg: #b91c1c;
+  --cls-blunder-on: #ffffff;
+  --cls-blunder-soft: rgb(185 28 28 / 12%);
+  --cls-book-fg: #6b4e24;
+  --cls-book-bg: #7c5c2e;
+  --cls-book-on: #ffffff;
+  --cls-book-soft: rgb(124 92 46 / 12%);
+  --cls-draw-fg: #92400e;
   --shadow-card: 0 1px 3px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow-popover: 0 12px 28px rgb(0 0 0 / 14%), 0 2px 6px rgb(0 0 0 / 6%);
 }
 .fw-app aside, .fw-app header, .fw-app .mobile-bottom-nav {
   background: var(--surface-inset) !important;
@@ -131,7 +199,7 @@
 [class~="bg-emerald-600"],
 [class~="bg-emerald-500"],
 [class~="bg-green-600"],
-[class~="bg-green-500"]) {
+[class~="bg-green-500"]):not([data-cls-badge]) {
   background-color: var(--accent) !important;
   color: var(--on-accent) !important;
 }
@@ -308,7 +376,7 @@
 .fw-app button:disabled { cursor: default; }
 .fw-app :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select) { min-height: 40px; }
 .fw-app :is(input[type="checkbox"],input[type="radio"]) { width: 18px; height: 18px; }
-.fw-app [class~="text-xs"] { font-size: 14px; }
+.fw-app [class~="text-xs"] { font-size: 12px; }
 .fw-app [class~="text-[10px]"], .fw-app [class~="text-[11px]"] { font-size: 12px; }
 .fw-app h2 { font-family: inherit; letter-spacing: -.035em; color: var(--text) !important; }
 .fw-app aside nav button { font-size: 14px; min-height: 42px; }
@@ -512,7 +580,7 @@
 .fw-online-controls-toggle, .fw-online-controls-close { display: none !important; }
 #workspace-content:has(.fw-online-active) > footer { display: none !important; }
 @media (min-width: 1024px) {
-  .fw-online-active .fw-online-board { width: min(100%, max(160px, calc(100dvh - 425px))); }
+  .fw-online-active .fw-online-board { width: min(100%, max(280px, calc(100dvh - 320px))); }
 }
 .fw-current-game { display: grid; gap: 7px; }
 .fw-captured-pieces { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; min-height: 22px; }
@@ -566,7 +634,7 @@
   .fw-online-active .fw-online-heading { margin-bottom: 8px; }
   .fw-online-active .fw-online-heading h1 { font-size: 22px; }
   .fw-online-active .fw-online-layout { display: block; }
-  .fw-online-active .fw-online-board { width: min(100%, max(120px, calc(100dvh - 240px))); margin-inline: auto; }
+  .fw-online-active .fw-online-board { width: min(100%, max(240px, calc(100dvh - 240px))); margin-inline: auto; }
   .fw-online-active .fw-online-controls-toggle,
   .fw-online-active .fw-online-controls-close { display: inline-flex !important; }
   .fw-online-active .fw-online-side {
@@ -592,7 +660,7 @@
   .fw-online-active .fw-online-board {
     width: 100%;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(80px, calc(100dvh - 190px)) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(200px, calc(100dvh - 150px)) minmax(0, 1fr);
     gap: 4px;
     align-items: center;
   }

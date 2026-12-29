@@ -7,14 +7,19 @@
   }
   html,
   body {
-    background-color: #101a15;
-    color: #e8eee8;
+    background-color: #151719;
+    color: #f0f1ee;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 16px;
     margin: 0;
     padding: 0;
     -webkit-font-smoothing: antialiased;
     scrollbar-gutter: stable;
+  }
+  html:has(.forkwise-light),
+  html:has(.forkwise-light) body {
+    background-color: #f0f2ef;
+    color: #18201a;
   }
 }
 
@@ -34,6 +39,18 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.7);
+}
+
+html:has(.forkwise-light) ::-webkit-scrollbar-track {
+  background: rgba(226, 232, 228, 0.85);
+}
+
+html:has(.forkwise-light) ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 108, 0.45);
+}
+
+html:has(.forkwise-light) ::-webkit-scrollbar-thumb:hover {
+  background: rgba(71, 85, 78, 0.65);
 }
 
 @keyframes badgePop {

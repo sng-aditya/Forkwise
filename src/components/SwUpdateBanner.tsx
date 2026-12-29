@@ -69,21 +69,21 @@ export function SwUpdateBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-[9999] flex items-center gap-3 rounded-xl border border-white/15 bg-slate-900/95 px-4 py-2.5 text-xs text-slate-100 shadow-2xl backdrop-blur"
+      className="fixed bottom-[calc(70px+env(safe-area-inset-bottom,0px))] right-[calc(16px+env(safe-area-inset-right,0px))] z-[9999] flex items-center gap-3 rounded-xl border border-slate-600/60 bg-slate-900/95 px-4 py-2.5 text-sm text-slate-100 shadow-2xl backdrop-blur lg:bottom-[calc(16px+env(safe-area-inset-bottom,0px))]"
     >
       <span className="font-medium">Update available</span>
       <div className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={handleReload}
-          className="cursor-pointer rounded-lg bg-emerald-600 px-3 py-1 font-semibold text-white transition hover:bg-emerald-500"
+          className="min-h-[36px] cursor-pointer rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 pointer-coarse:min-h-[44px]"
         >
           Reload
         </button>
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="cursor-pointer rounded-lg border border-white/10 bg-slate-800 px-2.5 py-1 font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+          className="min-h-[36px] cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1.5 font-medium text-slate-200 transition hover:bg-slate-700 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-300 pointer-coarse:min-h-[44px]"
         >
           Later
         </button>

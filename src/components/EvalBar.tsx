@@ -34,11 +34,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({ scoreCp, scoreMate, orientatio
     <div
       role="img"
       aria-label={`Position evaluation: ${label}`}
-      className="fw-eval-bar w-7 sm:w-8 self-stretch rounded-sm overflow-hidden flex flex-col relative select-none shadow-md shrink-0"
-      style={{
-        backgroundColor: '#18181b',
-        border: '1px solid var(--line)',
-      }}
+      className="fw-eval-bar w-7 sm:w-8 self-stretch rounded-md overflow-hidden flex flex-col relative select-none shrink-0"
       title={`Evaluation: ${label}`}
     >
       {/* Top section */}
@@ -59,14 +55,13 @@ export const EvalBar: React.FC<EvalBarProps> = ({ scoreCp, scoreMate, orientatio
       {/* Zero midpoint tick */}
       <div
         aria-hidden="true"
-        className="absolute left-0 right-0 top-1/2 h-[2px] -translate-y-1/2 pointer-events-none"
-        style={{ backgroundColor: 'rgba(251, 146, 60, 0.85)' }}
+        className="fw-eval-midpoint absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 pointer-events-none"
       />
       {/* Readable numeric advantage with explicit contrast-safe ink */}
       <span
         aria-hidden="true"
-        className={`absolute left-0 right-0 text-center text-[9px] sm:text-[10px] leading-none font-extrabold tracking-tight pointer-events-none tabular-nums px-0.5 ${
-          labelAtBottom ? 'bottom-1' : 'top-1'
+        className={`fw-eval-label absolute left-0 right-0 text-center text-[10px] leading-none font-bold tracking-tight pointer-events-none tabular-nums px-0.5 ${
+          labelAtBottom ? 'bottom-1.5' : 'top-1.5'
         }`}
         style={{
           color: labelOnWhite ? '#0f172a' : '#f8fafc',

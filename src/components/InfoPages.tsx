@@ -12,11 +12,11 @@ export const AboutUsPage: React.FC<InfoPageProps> = ({ onBack }) => (
       onClick={onBack}
       className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white w-fit cursor-pointer"
     >
-      <ArrowLeft className="w-4 h-4" /> Back to Home
+      <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Play
     </button>
 
     <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 md:p-8 flex flex-col gap-4">
-      <h1 className="text-3xl font-bold text-white" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
+      <h1 className="text-3xl font-bold text-white" style={{ fontFamily: "var(--font-ui)" }}>
         About Forkwise
       </h1>
       <p className="text-sm text-slate-300 leading-relaxed">
@@ -64,15 +64,15 @@ export const PrivacyPolicyPage: React.FC<InfoPageProps> = ({ onBack }) => (
       onClick={onBack}
       className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white w-fit cursor-pointer"
     >
-      <ArrowLeft className="w-4 h-4" /> Back to Home
+      <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Back to Play
     </button>
 
     <div className="bg-slate-900/80 border border-white/10 rounded-2xl p-6 md:p-8 flex flex-col gap-4">
       <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold">
-        <Lock className="w-4 h-4" />
+        <Lock className="w-4 h-4" aria-hidden="true" />
         Privacy-First Architecture
       </div>
-      <h1 className="text-3xl font-bold text-white" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
+      <h1 className="text-3xl font-bold text-white" style={{ fontFamily: "var(--font-ui)" }}>
         Privacy Policy
       </h1>
       <p className="text-xs text-slate-400">Last updated: December 2026</p>

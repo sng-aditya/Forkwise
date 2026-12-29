@@ -21,10 +21,27 @@ const VIEW_WIDTH = 420;
 const MAX_CP = 800;
 const PAD_Y = 8;
 
-const FLAGGED_COLORS: Partial<Record<MoveClassification, { dot: string; badge: string; text: string }>> = {
-  inaccuracy: { dot: '#eab308', badge: '?!', text: '#eab308' },
-  mistake: { dot: '#f97316', badge: '?', text: '#f97316' },
-  blunder: { dot: '#ef4444', badge: '??', text: '#ef4444' },
+import { CLASSIFICATION_THEME } from '../utils/classificationTheme';
+
+const FLAGGED_COLORS: Partial<Record<MoveClassification, { dot: string; badge: string; text: string; soft: string }>> = {
+  inaccuracy: {
+    dot: CLASSIFICATION_THEME.inaccuracy.bgVar,
+    badge: CLASSIFICATION_THEME.inaccuracy.symbol,
+    text: CLASSIFICATION_THEME.inaccuracy.fgVar,
+    soft: CLASSIFICATION_THEME.inaccuracy.softVar,
+  },
+  mistake: {
+    dot: CLASSIFICATION_THEME.mistake.bgVar,
+    badge: CLASSIFICATION_THEME.mistake.symbol,
+    text: CLASSIFICATION_THEME.mistake.fgVar,
+    soft: CLASSIFICATION_THEME.mistake.softVar,
+  },
+  blunder: {
+    dot: CLASSIFICATION_THEME.blunder.bgVar,
+    badge: CLASSIFICATION_THEME.blunder.symbol,
+    text: CLASSIFICATION_THEME.blunder.fgVar,
+    soft: CLASSIFICATION_THEME.blunder.softVar,
+  },
 };
 
 function formatMoveEval(cp: number, mate: number | null): string {
@@ -177,7 +194,7 @@ export const EvalGraph: React.FC<EvalGraphProps> = ({
                 className="font-mono font-extrabold text-[10px] px-1 rounded"
                 style={{
                   color: hoveredFlag.text,
-                  backgroundColor: `${hoveredFlag.dot}22`,
+                  backgroundColor: hoveredFlag.soft,
                 }}
               >
                 {hoveredFlag.badge}
@@ -190,17 +207,38 @@ export const EvalGraph: React.FC<EvalGraphProps> = ({
           ref={svgRef}
           viewBox={`0 0 ${VIEW_WIDTH} ${height}`}
           preserveAspectRatio="none"
-          role="img"
-          aria-label={`Game evaluation chart across ${moves.length} plies. Current position: ${formatMoveLabel(activePoint.move)} evaluated at ${formatMoveEval(activePoint.cp, activePoint.mate)}.`}
-          className="w-full cursor-pointer rounded-lg block"
+          role="slider"
+          tabIndex={0}
+          aria-label="Game evaluation timeline"
+          aria-valuemin={0}
+          aria-valuemax={moves.length}
+          aria-valuenow={clampedCurrent}
+          aria-valuetext={`${formatMoveLabel(activePoint.move)}, evaluation ${formatMoveEval(activePoint.cp, activePoint.mate)}`}
+          className="w-full cursor-pointer rounded-lg block focus-visible:outline-2 focus-visible:outline-offset-2"
           style={{
             height: `${height}px`,
             backgroundColor: 'var(--surface)',
             border: '1px solid var(--line)',
+            outlineColor: 'var(--accent)',
           }}
           onMouseMove={(e) => setHoverPly(getPlyFromClientX(e.clientX))}
           onMouseLeave={() => setHoverPly(null)}
           onClick={(e) => onSelectPly(getPlyFromClientX(e.clientX))}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              onSelectPly(Math.max(0, clampedCurrent - 1));
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              onSelectPly(Math.min(moves.length, clampedCurrent + 1));
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              onSelectPly(0);
+            } else if (e.key === 'End') {
+              e.preventDefault();
+              onSelectPly(moves.length);
+            }
+          }}
         >
           <defs>
             <clipPath id={clipAboveId}>

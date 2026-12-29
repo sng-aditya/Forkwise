@@ -47,16 +47,16 @@ export const CLASS_META: Record<
   MoveClassification,
   { label: string; color: string; bg: string; badge: string; hex: string }
 > = {
-  brilliant: { label: 'Brilliant', color: 'text-[#2dd4bf]', bg: 'bg-[#1baca6]/15', badge: '!!', hex: '#1baca6' },
-  great: { label: 'Great', color: 'text-[#60a5fa]', bg: 'bg-[#5c8bb0]/20', badge: '!', hex: '#5c8bb0' },
-  best: { label: 'Best', color: 'text-[#a3e635]', bg: 'bg-[#96bc4b]/15', badge: '★', hex: '#96bc4b' },
-  excellent: { label: 'Excellent', color: 'text-[#86efac]', bg: 'bg-[#96bc4b]/10', badge: '✓', hex: '#96bc4b' },
-  good: { label: 'Good', color: 'text-[#bef264]', bg: 'bg-[#81b64c]/10', badge: '○', hex: '#81b64c' },
-  book: { label: 'Book', color: 'text-[#d6b38b]', bg: 'bg-[#a88865]/15', badge: '📖', hex: '#a88865' },
-  inaccuracy: { label: 'Inaccuracy', color: 'text-[#eab308]', bg: 'bg-[#eab308]/15', badge: '?!', hex: '#eab308' },
-  mistake: { label: 'Mistake', color: 'text-[#f97316]', bg: 'bg-[#f97316]/15', badge: '?', hex: '#f97316' },
-  miss: { label: 'Miss', color: 'text-[#ff8a7a]', bg: 'bg-[#ff7769]/15', badge: '✕', hex: '#ff7769' },
-  blunder: { label: 'Blunder', color: 'text-[#ef4444]', bg: 'bg-[#ef4444]/15', badge: '??', hex: '#ef4444' },
+  brilliant: { label: 'Brilliant', color: 'text-[var(--cls-best-fg)]', bg: 'bg-[var(--cls-best-soft)]', badge: '!!', hex: 'var(--cls-best-fg)' },
+  great: { label: 'Great', color: 'text-[var(--cls-inaccuracy-fg)]', bg: 'bg-[var(--cls-inaccuracy-soft)]', badge: '!', hex: 'var(--cls-inaccuracy-fg)' },
+  best: { label: 'Best', color: 'text-[var(--cls-best-fg)]', bg: 'bg-[var(--cls-best-soft)]', badge: '★', hex: 'var(--cls-best-fg)' },
+  excellent: { label: 'Excellent', color: 'text-[var(--cls-best-fg)]', bg: 'bg-[var(--cls-best-soft)]', badge: '✓', hex: 'var(--cls-best-fg)' },
+  good: { label: 'Good', color: 'text-[var(--cls-best-fg)]', bg: 'bg-[var(--cls-best-soft)]', badge: '○', hex: 'var(--cls-best-fg)' },
+  book: { label: 'Book', color: 'text-[var(--cls-book-fg)]', bg: 'bg-[var(--cls-book-soft)]', badge: '📖', hex: 'var(--cls-book-fg)' },
+  inaccuracy: { label: 'Inaccuracy', color: 'text-[var(--cls-inaccuracy-fg)]', bg: 'bg-[var(--cls-inaccuracy-soft)]', badge: '?!', hex: 'var(--cls-inaccuracy-fg)' },
+  mistake: { label: 'Mistake', color: 'text-[var(--cls-mistake-fg)]', bg: 'bg-[var(--cls-mistake-soft)]', badge: '?', hex: 'var(--cls-mistake-fg)' },
+  miss: { label: 'Miss', color: 'text-[var(--cls-blunder-fg)]', bg: 'bg-[var(--cls-blunder-soft)]', badge: '✕', hex: 'var(--cls-blunder-fg)' },
+  blunder: { label: 'Blunder', color: 'text-[var(--cls-blunder-fg)]', bg: 'bg-[var(--cls-blunder-soft)]', badge: '??', hex: 'var(--cls-blunder-fg)' },
 };
 
 const PURE_DWC_CLASSES: MoveClassification[] = ['inaccuracy', 'mistake', 'blunder'];

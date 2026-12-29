@@ -84,7 +84,7 @@ export function GameEndDialog({
   const score =
     isDraw ? '½ – ½' : result === '1-0' ? '1 – 0' : result === '0-1' ? '0 – 1' : 'Over';
 
-  const badgeColor = isDraw ? '#f59e0b' : isLoss ? '#f87171' : 'var(--accent)';
+  const badgeColor = isDraw ? 'var(--cls-draw-fg)' : isLoss ? 'var(--danger)' : 'var(--accent)';
   const Icon = getReasonIcon(reason, isDraw, isLoss);
 
   const playerLabel = humanColor === 'w' ? 'White' : 'Black';
@@ -108,12 +108,12 @@ export function GameEndDialog({
         margin: 'auto',
         width: 'min(420px, calc(100vw - 28px))',
         padding: 0,
-        borderRadius: '18px',
+        borderRadius: 'var(--radius-panel)',
         overflow: 'hidden',
         border: '1px solid var(--line)',
         background: 'var(--surface)',
         color: 'var(--text)',
-        boxShadow: '0 24px 64px rgba(0, 0, 0, 0.55)',
+        boxShadow: 'var(--shadow-popover)',
       }}
     >
       {/* Top Accent Bar */}
@@ -132,7 +132,7 @@ export function GameEndDialog({
             color: 'var(--muted)',
           }}
         >
-          <X size={18} />
+          <X size={18} aria-hidden="true" />
         </button>
 
         {/* Emblem */}
@@ -144,7 +144,7 @@ export function GameEndDialog({
             color: badgeColor,
           }}
         >
-          <Icon size={26} />
+          <Icon size={26} aria-hidden="true" />
         </div>
 
         {/* Score Pill + Headline + Reason */}
@@ -186,7 +186,7 @@ export function GameEndDialog({
               className="w-2.5 h-2.5 rounded-full border"
               style={{
                 background: humanColor === 'w' ? '#f8fafc' : '#18181b',
-                borderColor: humanColor === 'w' ? 'var(--line)' : 'rgba(255,255,255,0.3)',
+                borderColor: 'var(--line-strong)',
               }}
             />
             You ({playerLabel})
