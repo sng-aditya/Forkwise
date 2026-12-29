@@ -337,25 +337,30 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     a.id.localeCompare(b.id)
   );
 
-  const legalTargets = new Map<string, boolean>();
-  if (selectedSquare && interactive) {
-    const moves = movePosition.moves({ square: selectedSquare, verbose: true });
+  const getLegalTargetsForSquare = (from: Square): Map<string, boolean> => {
+    const targets = new Map<string, boolean>();
+    const moves = movePosition.moves({ square: from, verbose: true });
     for (const m of moves) {
-      legalTargets.set(m.to, Boolean(m.captured));
+      targets.set(m.to, Boolean(m.captured));
     }
     if (isPremove) {
-      const piece = chess.get(selectedSquare);
+      const piece = chess.get(from);
       if (piece?.type === 'p') {
-        const rank = Number(selectedSquare[1]) + (piece.color === 'w' ? 1 : -1);
+        const rank = Number(from[1]) + (piece.color === 'w' ? 1 : -1);
         for (const offset of [-1, 1]) {
-          const file = FILES.indexOf(selectedSquare[0]) + offset;
+          const file = FILES.indexOf(from[0]) + offset;
           if (file < 0 || file > 7 || rank < 1 || rank > 8) continue;
           const target = `${FILES[file]}${rank}` as Square;
-          if (!chess.get(target)) legalTargets.set(target, true);
+          if (!chess.get(target)) targets.set(target, true);
         }
       }
     }
-  }
+    return targets;
+  };
+
+  const legalTargets = selectedSquare && interactive
+    ? getLegalTargetsForSquare(selectedSquare)
+    : new Map<string, boolean>();
 
   const canControlPiece = (pieceColor: 'w' | 'b') => {
     if (!interactive) return false;
@@ -367,15 +372,17 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const tryExecuteMove = (from: Square, to: Square) => {
     const piece = chess.get(from);
     if (!piece) return false;
-    if (isPremove && !legalTargets.has(to)) return false;
+    const fromTargets = isPremove ? getLegalTargetsForSquare(from) : null;
+    if (isPremove && !fromTargets!.has(to)) return false;
 
     const isPromo =
       piece.type === 'p' &&
       ((piece.color === 'w' && to[1] === '8') || (piece.color === 'b' && to[1] === '1'));
 
     if (isPromo) {
-      const legal = isPremove ? legalTargets.has(to) :
-        movePosition.moves({ square: from, verbose: true }).some((m) => m.to === to);
+      const legal = isPremove
+        ? fromTargets!.has(to)
+        : movePosition.moves({ square: from, verbose: true }).some((m) => m.to === to);
       if (legal) {
         setPendingPromotion({ from, to, color: piece.color, premove: isPremove });
         setSelectedSquare(null);
@@ -961,6 +968,22 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               color: 'var(--text)',
             }}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key !== 'Tab') return;
+              const buttons = Array.from(
+                e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
+              );
+              if (buttons.length === 0) return;
+              const first = buttons[0];
+              const last = buttons[buttons.length - 1];
+              if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+              } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+              }
+            }}
           >
             <div className="text-center">
               <div

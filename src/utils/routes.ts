@@ -91,17 +91,15 @@ export const FOOTER_SECONDARY_NAV: readonly NavDestination[] = [
 
 /**
  * Full destination list shown in the mobile-only ExtraNavigation drawer menu.
- * Exposes every destination including broadcasts, openings, workspace, dashboard,
- * performance, weaknesses, about, and privacy.
+ * Kept to 12 distinct destinations (symmetric 2x6 grid); legacy /workspace and
+ * /training URLs remain valid in ROUTE_REGISTRY and highlight Analyse / Puzzles.
  */
 export const ALL_DESTINATIONS: readonly NavDestination[] = [
   { id: 'play-setup', label: 'Play', group: 'play' },
   { id: 'analyse', label: 'Analyse', group: 'analyse' },
-  { id: 'analysis', label: 'Workspace', group: 'analyse' },
   { id: 'library', label: 'Games', group: 'analyse' },
   { id: 'openings', label: 'Openings', group: 'learn' },
   { id: 'broadcasts', label: 'Broadcasts', group: 'live' },
-  { id: 'training', label: 'Training', group: 'learn' },
   { id: 'puzzles', label: 'Puzzles', group: 'learn' },
   { id: 'dashboard', label: 'Dashboard', group: 'account' },
   { id: 'performance', label: 'Performance', group: 'account' },
@@ -281,5 +279,8 @@ export function shouldConfirmAbandon(
   gameOver: boolean,
   movesCount: number,
 ): boolean {
-  return currentScreen === 'play' && !gameOver && movesCount > 0 && nextScreen !== 'play';
+  if (gameOver || nextScreen === currentScreen) return false;
+  if (currentScreen === 'play') return movesCount > 0;
+  if (currentScreen === 'online') return movesCount > 0;
+  return false;
 }

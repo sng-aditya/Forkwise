@@ -23,7 +23,6 @@ import {
 import { MASTER_CLASSIC_PUZZLES } from '../data/masterPuzzles';
 import {
   PUZZLE_BANK,
-  type PuzzleCategory,
   type PuzzleDifficulty,
 } from '../data/puzzlesBank';
 import { fetchLichessDailyPuzzleResult, type LichessDailyPuzzle } from '../services/lichessApi';
@@ -48,21 +47,19 @@ const BEST_STREAK_KEY = 'forkwise_puzzle_best_streak_v1';
 const DEFAULT_RATING = 1200;
 const DAILY_GOAL = 10;
 
-type ExtendedCategory = PuzzleCategory | 'classics';
+type SimpleCategory = 'all' | 'mate' | 'tactics' | 'classics';
 
 const DIFFICULTY_OPTIONS: ReadonlyArray<{ id: PuzzleDifficulty; label: string }> = [
-  { id: 'all', label: 'All' },
+  { id: 'all', label: 'All Levels' },
   { id: 'beginner', label: 'Beginner' },
   { id: 'intermediate', label: 'Intermediate' },
   { id: 'advanced', label: 'Advanced' },
   { id: 'gm', label: 'GM' },
 ];
 
-const CATEGORY_OPTIONS: ReadonlyArray<{ id: ExtendedCategory; label: string }> = [
+const CATEGORY_OPTIONS: ReadonlyArray<{ id: SimpleCategory; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'mate1', label: 'Mate in 1' },
-  { id: 'mate2', label: 'Mate in 2' },
-  { id: 'mate3', label: 'Mate in 3' },
+  { id: 'mate', label: 'Mate' },
   { id: 'tactics', label: 'Tactics' },
   { id: 'classics', label: 'Classics' },
 ];
@@ -376,7 +373,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   );
   const [dailyMode, setDailyMode] = useState(false);
   const [difficulty, setDifficulty] = useState<PuzzleDifficulty>('all');
-  const [category, setCategory] = useState<ExtendedCategory>('all');
+  const [category, setCategory] = useState<SimpleCategory>('all');
   const [dailyPuzzle, setDailyPuzzle] = useState<LichessDailyPuzzle | null>(null);
   const [loadingDaily, setLoadingDaily] = useState(false);
   const [dailyError, setDailyError] = useState<string | null>(null);
@@ -415,6 +412,12 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const replyTimerRef = useRef<number | null>(null);
   const promoteTimerRef = useRef<number | null>(null);
   const hasInteractedRef = useRef(false);
+  const preWrongSnapshotRef = useRef<{
+    fen: string;
+    lastMove: { from: string; to: string } | null;
+    moveStrip: MoveStripEntry[];
+    activeStripPly: number;
+  } | null>(null);
 
   const clearReplyTimer = useCallback(() => {
     if (replyTimerRef.current !== null) {
@@ -464,7 +467,11 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     return PUZZLE_BANK.filter((p) => {
       if (solvedIds.has(p.id)) return false;
       const okDiff = difficulty === 'all' || p.difficulty === difficulty;
-      const okCat = category === 'all' || p.category === category;
+      const okCat =
+        category === 'all' ||
+        (category === 'mate'
+          ? p.category === 'mate1' || p.category === 'mate2' || p.category === 'mate3'
+          : p.category === category);
       return okDiff && okCat;
     }).map<UnifiedPuzzle>((p) => {
       const turn = p.fen.split(' ')[1] === 'b' ? 'b' : 'w';
@@ -597,6 +604,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     setReviewOutcome(null);
     setRatingDelta(null);
     setHadWrongAttempt(false);
+    preWrongSnapshotRef.current = null;
 
     if (current.playedSan) {
       const c = new Chess(current.fenStart);
@@ -646,6 +654,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const handleRetry = useCallback(() => {
     if (!current) return;
     clearReplyTimer();
+    preWrongSnapshotRef.current = null;
     setDisplayFen(current.fenStart);
     setStepIdx(0);
     setStatus('playing');
@@ -668,6 +677,23 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       setActiveStripPly(-1);
     }
   }, [current, clearReplyTimer]);
+
+  const handleTryAgain = useCallback(() => {
+    if (!current) return;
+    const snap = preWrongSnapshotRef.current;
+    if (!snap) {
+      handleRetry();
+      return;
+    }
+    clearReplyTimer();
+    setDisplayFen(snap.fen);
+    setLastMove(snap.lastMove);
+    setMoveStrip(snap.moveStrip);
+    setActiveStripPly(snap.activeStripPly);
+    setLastAttempt(null);
+    setStatus('playing');
+    preWrongSnapshotRef.current = null;
+  }, [current, clearReplyTimer, handleRetry]);
 
   const handleShowSolution = useCallback(() => {
     if (!current) return;
@@ -745,14 +771,23 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       setDisplayFen(chess.fen());
       setLastMove({ from: m.from, to: m.to });
 
+      const expectsPromo = expectedUci.length === 5;
+      const isSameFromTo =
+        from === expectedUci.slice(0, 2) && to === expectedUci.slice(2, 4);
       const isCorrectMove =
         uci === expectedUci ||
         m.san === expectedSan ||
-        (from === expectedUci.slice(0, 2) && to === expectedUci.slice(2, 4)) ||
+        (!expectsPromo && isSameFromTo) ||
         chess.isCheckmate();
 
       if (!isCorrectMove) {
         soundEngine.playIllegal();
+        preWrongSnapshotRef.current = {
+          fen: displayFen,
+          lastMove,
+          moveStrip,
+          activeStripPly,
+        };
         setLastAttempt({ san: m.san, to: m.to });
         setStatus('wrong');
         setMoveStrip((prev) => {
@@ -808,7 +843,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
           persistPuzzleRating(nextRating);
         }
 
-        if (current.mistakeCardId) {
+        if (current.mistakeCardId && !hadWrongAttempt) {
           const updated = recordMistakeReview(current.mistakeCardId, true);
           if (updated) {
             setReviewOutcome({ correct: true, intervalDays: updated.intervalDays });
@@ -862,7 +897,8 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             setStepIdx((s) => s + 2);
           }
         } catch {
-          setStepIdx((s) => s + 2);
+          setStatus('wrong');
+          setLastAttempt({ san: '?', to: oppUci.slice(2, 4) });
         }
       }, 380);
 
@@ -907,71 +943,113 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   return (
     <div className="max-w-[1140px] mx-auto px-3 py-2 sm:px-5 sm:py-3 flex flex-col gap-2.5 sm:gap-3">
       <h1 className="sr-only">{title}</h1>
-      {/* Single Sleek Top Chrome Row: Mode Switcher + Inline Daily Goal Pill + Stats Pill */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          className="inline-flex items-center p-1 rounded-xl border gap-1 shrink-0"
-          style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
-          role="tablist"
-          aria-label="Puzzle mode"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={source === 'puzzles'}
-            onClick={() => {
-              hasInteractedRef.current = true;
-              setSource('puzzles');
-              setIndex(0);
-            }}
-            className="px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-            style={
-              source === 'puzzles'
-                ? { background: 'var(--accent)', color: 'var(--on-accent)' }
-                : { color: 'var(--muted)' }
-            }
+      {/* Clean Unclipped Two-Row Top Header */}
+      <div className="flex flex-col gap-2">
+        {/* Row 1: Mode Switcher (left) + Compact Stats Pill (right) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="inline-flex items-center p-1 rounded-xl border gap-1 shrink-0"
+            style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
+            role="tablist"
+            aria-label="Puzzle mode"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            Puzzles
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={source === 'mistakes'}
-            onClick={() => {
-              hasInteractedRef.current = true;
-              setSource('mistakes');
-              setDailyMode(false);
-              refreshMistakeQueue();
-              setIndex(0);
-            }}
-            className="px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-            style={
-              source === 'mistakes'
-                ? { background: 'var(--accent)', color: 'var(--on-accent)' }
-                : { color: 'var(--muted)' }
-            }
-          >
-            <Dumbbell className="w-3.5 h-3.5" />
-            My Mistakes
-            <span
-              className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none"
+            <button
+              type="button"
+              role="tab"
+              aria-selected={source === 'puzzles'}
+              onClick={() => {
+                hasInteractedRef.current = true;
+                setSource('puzzles');
+                setIndex(0);
+              }}
+              className="px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
               style={
-                source === 'mistakes'
-                  ? { background: 'rgba(0,0,0,0.2)', color: 'var(--on-accent)' }
-                  : dueMistakes.length > 0
-                    ? { background: 'var(--warn-soft)', color: 'var(--warn)' }
-                    : { background: 'var(--surface-raised)', color: 'var(--subtle)' }
+                source === 'puzzles'
+                  ? { background: 'var(--accent)', color: 'var(--on-accent)' }
+                  : { color: 'var(--muted)' }
               }
             >
-              {dueMistakes.length > 0 ? `${dueMistakes.length} due` : mistakeCards.length || gamePuzzles.length}
-            </span>
-          </button>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              Puzzles
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={source === 'mistakes'}
+              onClick={() => {
+                hasInteractedRef.current = true;
+                setSource('mistakes');
+                setDailyMode(false);
+                refreshMistakeQueue();
+                setIndex(0);
+              }}
+              className="px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+              style={
+                source === 'mistakes'
+                  ? { background: 'var(--accent)', color: 'var(--on-accent)' }
+                  : { color: 'var(--muted)' }
+              }
+            >
+              <Dumbbell className="w-3.5 h-3.5 shrink-0" />
+              My Mistakes
+              <span
+                className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none"
+                style={
+                  source === 'mistakes'
+                    ? { background: 'rgba(0,0,0,0.2)', color: 'var(--on-accent)' }
+                    : dueMistakes.length > 0
+                      ? { background: 'var(--warn-soft)', color: 'var(--warn)' }
+                      : { background: 'var(--surface-raised)', color: 'var(--subtle)' }
+                }
+              >
+                {dueMistakes.length > 0 ? `${dueMistakes.length} due` : mistakeCards.length || gamePuzzles.length}
+              </span>
+            </button>
+          </div>
+
+          {/* Compact Rating · 🔥 Streak · Best Pill (zero overflow on 360px) */}
+          <div
+            className="inline-flex items-center gap-2 rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs border fw-tabular max-w-full"
+            style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+          >
+            <div
+              className="flex items-center gap-1 shrink-0"
+              title="Puzzle Rating"
+              aria-label={`Puzzle rating: ${puzzleRating}`}
+            >
+              <Trophy className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+              <span className="font-mono font-bold tabular-nums" style={{ color: 'var(--text)' }}>
+                {puzzleRating}
+              </span>
+            </div>
+            <span className="h-3 w-px shrink-0" style={{ background: 'var(--line)' }} aria-hidden="true" />
+            <div
+              className="flex items-center gap-1 shrink-0"
+              title="Daily Streak"
+              aria-label={`Daily streak: ${streakState.streak} days. Best streak: ${bestStreak}`}
+            >
+              <Flame className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--warn)' }} aria-hidden="true" />
+              <span className="font-bold tabular-nums" style={{ color: 'var(--warn)' }}>
+                {streakState.streak}
+              </span>
+            </div>
+            <span className="h-3 w-px shrink-0" style={{ background: 'var(--line)' }} aria-hidden="true" />
+            <div
+              className="flex items-center gap-1 shrink-0 whitespace-nowrap"
+              title={`Best Streak: ${bestStreak}`}
+              aria-label={`Best streak: ${bestStreak}`}
+            >
+              <span className="font-medium" style={{ color: 'var(--subtle)' }}>Best</span>
+              <span className="font-mono font-bold tabular-nums" style={{ color: 'var(--text)' }}>
+                {bestStreak}
+              </span>
+            </div>
+          </div>
         </div>
 
-        {/* Inline Compact Daily Goal Pill */}
+        {/* Row 2: Full-width thin Daily Goal progress bar (never clips on any phone) */}
         <div
-          className="inline-flex items-center gap-2 rounded-xl px-3 py-1.5 border text-xs fw-tabular flex-1 min-w-[180px] max-w-[290px]"
+          className="w-full flex items-center gap-2.5 rounded-xl px-3 py-1.5 border text-xs fw-tabular min-w-0"
           style={{ background: 'var(--surface)', borderColor: dailyGoalMet ? 'var(--accent)' : 'var(--line)' }}
           role="status"
           aria-live="polite"
@@ -983,10 +1061,10 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             <Target className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
           )}
           <span className="shrink-0 font-semibold whitespace-nowrap" style={{ color: 'var(--text)' }}>
-            Daily Goal: <strong className="font-mono">{dailySolved}/{DAILY_GOAL}</strong>
+            Daily Goal: <strong className="font-mono tabular-nums">{dailySolved} / {DAILY_GOAL}</strong>
           </span>
           <div
-            className="fw-daily-goal-track flex-1 min-w-[44px] h-1.5 rounded-full overflow-hidden"
+            className="fw-daily-goal-track flex-1 min-w-[40px] h-1.5 rounded-full overflow-hidden"
             style={{ background: 'var(--surface-inset)' }}
           >
             <div
@@ -998,9 +1076,9 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
               }}
             />
           </div>
-          {streakBadge && (
+          {streakBadge ? (
             <span
-              className="shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-bold border leading-none whitespace-nowrap"
+              className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border leading-none whitespace-nowrap"
               style={{
                 background: 'var(--warn-soft)',
                 borderColor: 'var(--warn)',
@@ -1009,49 +1087,15 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             >
               {streakBadge}
             </span>
+          ) : (
+            <span
+              className="shrink-0 text-[11px] font-mono tabular-nums whitespace-nowrap"
+              style={{ color: 'var(--subtle)' }}
+              title="Total puzzles solved"
+            >
+              {solvedIds.size} solved
+            </span>
           )}
-        </div>
-
-        {/* Clean Header Stats Pill */}
-        <div
-          className="inline-flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-xs border fw-tabular shrink-0"
-          style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
-        >
-          <div
-            className="flex items-center gap-1"
-            title="Puzzle Rating"
-            aria-label={`Puzzle rating: ${puzzleRating}`}
-          >
-            <Trophy className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-            <span className="font-mono font-bold tabular-nums" style={{ color: 'var(--text)' }}>
-              {puzzleRating}
-            </span>
-          </div>
-          <span className="h-3.5 w-px" style={{ background: 'var(--line)' }} aria-hidden="true" />
-          <div
-            className="flex items-center gap-1"
-            title="Daily Streak"
-            aria-label={`Daily streak: ${streakState.streak} days. Best streak: ${bestStreak}`}
-          >
-            <Flame className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--warn)' }} aria-hidden="true" />
-            <span className="font-bold tabular-nums" style={{ color: 'var(--warn)' }}>
-              {streakState.streak}
-            </span>
-            <span className="text-[11px] font-medium tabular-nums" style={{ color: 'var(--subtle)' }}>
-              (Best: {bestStreak})
-            </span>
-          </div>
-          <span className="h-3.5 w-px" style={{ background: 'var(--line)' }} aria-hidden="true" />
-          <div
-            className="flex items-center gap-1"
-            title="Puzzles Solved"
-            aria-label={`Puzzles solved: ${solvedIds.size}`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-            <span className="font-semibold tabular-nums" style={{ color: 'var(--muted)' }}>
-              {solvedIds.size}
-            </span>
-          </div>
         </div>
       </div>
 
@@ -1207,11 +1251,11 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         </div>
       )}
 
-      {/* Main Locked Two-Column Workspace */}
+      {/* Main Board-First Workspace: Mobile = Board → Action Panel → Filters; Desktop = 2-Col */}
       {current && (
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(420px,560px)_minmax(320px,380px)] gap-4 lg:gap-6 items-start justify-center">
-          {/* Left: Locked-width crisp board + compact filter chips tucked beneath */}
-          <div className="w-full max-w-[560px] mx-auto flex flex-col gap-3 shrink-0">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(420px,560px)_minmax(320px,380px)] gap-3 lg:gap-x-6 lg:gap-y-3 items-start justify-center">
+          {/* 1. Crisp Board (left col row 1 on desktop, top on mobile) */}
+          <div className="order-1 lg:col-start-1 lg:row-start-1 w-full max-w-[560px] mx-auto shrink-0">
             <div className="w-full aspect-square shrink-0 rounded-lg overflow-hidden">
               <ChessBoard
                 fen={displayFen}
@@ -1227,98 +1271,11 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                 onMove={handleMove}
               />
             </div>
-
-            {/* Compact Difficulty & Theme Chips tucked neatly under the board */}
-            {source === 'puzzles' && (
-              <div
-                className="rounded-xl border p-2.5 sm:p-3 flex flex-col gap-2"
-                style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
-              >
-                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Difficulty filter">
-                  {DIFFICULTY_OPTIONS.map((opt) => {
-                    const active = !dailyMode && category !== 'classics' && difficulty === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          setDailyMode(false);
-                          if (category === 'classics') setCategory('all');
-                          setDifficulty(opt.id);
-                          setIndex(0);
-                        }}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors"
-                        style={{
-                          minHeight: 36,
-                          background: active ? 'var(--accent-soft)' : 'var(--surface-inset)',
-                          borderColor: active ? 'var(--accent)' : 'var(--line)',
-                          color: active ? 'var(--accent)' : 'var(--muted)',
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                  <span className="ml-auto text-[11px] font-mono tabular-nums" style={{ color: 'var(--subtle)' }}>
-                    {dailyMode ? 'Today' : `${filteredBank.length} left`}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick-pick themes">
-                  {CATEGORY_OPTIONS.map((opt) => {
-                    const active = !dailyMode && category === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          setDailyMode(false);
-                          setCategory(opt.id);
-                          setIndex(0);
-                        }}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
-                        style={{
-                          minHeight: 36,
-                          background: active ? 'var(--accent)' : 'var(--surface-inset)',
-                          borderColor: active ? 'var(--accent)' : 'var(--line)',
-                          color: active ? 'var(--on-accent)' : 'var(--text)',
-                        }}
-                      >
-                        {opt.id === 'all' && <Sparkles className="w-3 h-3" aria-hidden="true" />}
-                        {(opt.id === 'mate1' || opt.id === 'mate2' || opt.id === 'mate3') && (
-                          <Zap className="w-3 h-3" aria-hidden="true" />
-                        )}
-                        {opt.id === 'tactics' && <Target className="w-3 h-3" aria-hidden="true" />}
-                        {opt.id === 'classics' && <Crown className="w-3 h-3" aria-hidden="true" />}
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    aria-pressed={dailyMode}
-                    onClick={() => setDailyMode(true)}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
-                    style={{
-                      minHeight: 36,
-                      background: dailyMode ? 'var(--accent)' : 'var(--surface-inset)',
-                      borderColor: dailyMode ? 'var(--accent)' : 'var(--line)',
-                      color: dailyMode ? 'var(--on-accent)' : 'var(--text)',
-                    }}
-                  >
-                    <Calendar className="w-3 h-3" aria-hidden="true" />
-                    Daily
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* Right: Focused, rock-solid Action Panel */}
+          {/* 2. Action Panel (right col spanning on desktop, immediately below board on mobile) */}
           <div
-            className="w-full min-w-0 border rounded-2xl overflow-hidden flex flex-col"
+            className="order-2 lg:col-start-2 lg:row-start-1 lg:row-span-2 w-full min-w-0 border rounded-2xl overflow-hidden flex flex-col"
             style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
           >
             {/* Prominent Turn Banner */}
@@ -1379,7 +1336,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
               </div>
             </div>
 
-            <div className="p-4 flex flex-col gap-3.5">
+            <div className="p-3.5 sm:p-4 flex flex-col gap-3">
               {/* Puzzle Title & Index */}
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <h2 className="text-sm font-bold truncate" style={{ color: 'var(--text)' }}>
@@ -1395,73 +1352,22 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                 )}
               </div>
 
-              {/* Puzzle Move Strip */}
-              <div
-                className="rounded-xl border px-3 py-2 min-h-[42px] flex items-center flex-wrap gap-1.5 text-xs font-mono"
-                style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
-                aria-label="Puzzle moves"
-              >
-                {moveStrip.length === 0 ? (
-                  <span className="font-sans text-[11px]" style={{ color: 'var(--subtle)' }}>
-                    {current.playerColor === 'w'
-                      ? '1. ? — Play White’s winning move'
-                      : '1... ? — Play Black’s winning move'}
-                  </span>
-                ) : (
-                  moveStrip.map((entry) => {
-                    const isActive = entry.ply === activeStripPly;
-                    const prefix = entry.color === 'w' ? `${entry.moveNumber}.` : `${entry.moveNumber}...`;
-                    const pillStyle =
-                      entry.kind === 'wrong' || entry.kind === 'setup'
-                        ? {
-                            background: 'var(--danger-soft)',
-                            color: 'var(--danger)',
-                            borderColor: 'var(--danger)',
-                          }
-                        : isActive
-                          ? {
-                              background: 'var(--accent-soft)',
-                              color: 'var(--accent)',
-                              borderColor: 'var(--accent)',
-                            }
-                          : {
-                              background: 'var(--surface)',
-                              color: 'var(--text)',
-                              borderColor: 'var(--line)',
-                            };
-                    return (
-                      <span
-                        key={`${entry.ply}-${entry.san}`}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold tabular-nums"
-                        style={pillStyle}
-                      >
-                        <span className="opacity-65 text-[10px]">{prefix}</span>
-                        {entry.san}
-                        {entry.kind === 'setup' && (
-                          <span className="text-[10px] font-sans opacity-80">played</span>
-                        )}
-                      </span>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Rich Inline Feedback Card (fixed comfortable min-height prevents layout shift) */}
-              <div className="min-h-[156px] flex flex-col" role="status" aria-live="polite">
+              {/* Rich Inline Feedback Card (placed right under Turn Banner for instant thumb access) */}
+              <div className="min-h-[148px] flex flex-col" role="status" aria-live="polite">
                 {status === 'playing' && (
                   <div
-                    className="flex-1 rounded-xl border p-4 flex flex-col justify-between gap-3"
+                    className="flex-1 rounded-xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3"
                     style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
                   >
                     <div className="flex flex-col gap-1.5">
                       <div className="flex items-center gap-2">
                         <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />
                         <span className="text-sm font-bold" style={{ color: 'var(--text)' }}>
-                          Find the best move
+                          {hintShown ? 'Hint revealed — play your move' : 'Find the best move'}
                         </span>
                       </div>
                       {hintShown ? (
-                        <p className="text-xs leading-relaxed" style={{ color: 'var(--accent)' }}>
+                        <p className="text-xs leading-relaxed font-medium" style={{ color: 'var(--accent)' }}>
                           {current.hint}
                         </p>
                       ) : (
@@ -1478,7 +1384,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                         type="button"
                         onClick={() => setHintShown((s) => !s)}
                         aria-pressed={hintShown}
-                        className="min-h-[38px] px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        className="min-h-[40px] px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         style={{
                           background: hintShown ? 'var(--accent-soft)' : 'var(--surface)',
                           borderColor: hintShown ? 'var(--accent)' : 'var(--line)',
@@ -1488,7 +1394,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                         <Lightbulb className="w-3.5 h-3.5" />
                         {hintShown ? 'Hide Hint' : 'Hint'}
                         <kbd
-                          className="ml-0.5 px-1 py-0.5 rounded text-[9px] font-mono opacity-70"
+                          className="ml-0.5 px-1 py-0.5 rounded text-[9px] font-mono opacity-70 hidden sm:inline"
                           style={{ background: 'var(--surface-inset)' }}
                         >
                           H
@@ -1497,7 +1403,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                       <button
                         type="button"
                         onClick={handleShowSolution}
-                        className="min-h-[38px] px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        className="min-h-[40px] px-3 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         style={{
                           background: 'var(--surface)',
                           borderColor: 'var(--line)',
@@ -1513,7 +1419,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
 
                 {status === 'correct' && (
                   <div
-                    className="flex-1 rounded-xl border p-4 flex flex-col justify-between gap-3"
+                    className="flex-1 rounded-xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3"
                     style={{
                       background: 'var(--accent-soft)',
                       borderColor: 'var(--accent)',
@@ -1586,7 +1492,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
 
                 {status === 'wrong' && lastAttempt && (
                   <div
-                    className="flex-1 rounded-xl border p-4 flex flex-col justify-between gap-3"
+                    className="flex-1 rounded-xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3"
                     style={{
                       background: 'var(--danger-soft)',
                       borderColor: 'var(--danger)',
@@ -1624,38 +1530,38 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
-                        onClick={handleRetry}
-                        className="min-h-[38px] px-2 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        onClick={handleTryAgain}
+                        className="min-h-[40px] px-2 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                         style={{
                           background: 'var(--surface)',
                           borderColor: 'var(--line)',
                           color: 'var(--text)',
                         }}
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Retry
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        Try Again
                       </button>
                       <button
                         type="button"
                         onClick={handleShowSolution}
-                        className="min-h-[38px] px-2 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        className="min-h-[40px] px-2 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                         style={{
                           background: 'var(--surface)',
                           borderColor: 'var(--line)',
                           color: 'var(--text)',
                         }}
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
                         Solution
                       </button>
                       <button
                         type="button"
                         onClick={() => handleNext(false)}
-                        className="min-h-[38px] px-2 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer"
+                        className="min-h-[40px] px-2 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                         style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}
                       >
                         Next
-                        <ChevronRight className="w-3.5 h-3.5" />
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -1663,7 +1569,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
 
                 {status === 'revealed' && (
                   <div
-                    className="flex-1 rounded-xl border p-4 flex flex-col justify-between gap-3"
+                    className="flex-1 rounded-xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3"
                     style={{
                       background: 'var(--warn-soft)',
                       borderColor: 'var(--warn)',
@@ -1701,6 +1607,57 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   </div>
+                )}
+              </div>
+
+              {/* Puzzle Move Strip (cleanly below feedback/actions on mobile & desktop) */}
+              <div
+                className="rounded-xl border px-3 py-2 min-h-[40px] flex items-center flex-wrap gap-1.5 text-xs font-mono"
+                style={{ background: 'var(--surface-inset)', borderColor: 'var(--line)' }}
+                aria-label="Puzzle moves"
+              >
+                {moveStrip.length === 0 ? (
+                  <span className="font-sans text-[11px]" style={{ color: 'var(--subtle)' }}>
+                    {current.playerColor === 'w'
+                      ? '1. ? — Play White’s winning move'
+                      : '1... ? — Play Black’s winning move'}
+                  </span>
+                ) : (
+                  moveStrip.map((entry) => {
+                    const isActive = entry.ply === activeStripPly;
+                    const prefix = entry.color === 'w' ? `${entry.moveNumber}.` : `${entry.moveNumber}...`;
+                    const pillStyle =
+                      entry.kind === 'wrong' || entry.kind === 'setup'
+                        ? {
+                            background: 'var(--danger-soft)',
+                            color: 'var(--danger)',
+                            borderColor: 'var(--danger)',
+                          }
+                        : isActive
+                          ? {
+                              background: 'var(--accent-soft)',
+                              color: 'var(--accent)',
+                              borderColor: 'var(--accent)',
+                            }
+                          : {
+                              background: 'var(--surface)',
+                              color: 'var(--text)',
+                              borderColor: 'var(--line)',
+                            };
+                    return (
+                      <span
+                        key={`${entry.ply}-${entry.san}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold tabular-nums"
+                        style={pillStyle}
+                      >
+                        <span className="opacity-65 text-[10px]">{prefix}</span>
+                        {entry.san}
+                        {entry.kind === 'setup' && (
+                          <span className="text-[10px] font-sans opacity-80">played</span>
+                        )}
+                      </span>
+                    );
+                  })
                 )}
               </div>
 
@@ -1748,6 +1705,91 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
               </div>
             </div>
           </div>
+
+          {/* 3. Simplified Filters (AFTER action panel on mobile; cleanly below board on desktop) */}
+          {source === 'puzzles' && (
+            <div
+              className="order-3 lg:col-start-1 lg:row-start-2 w-full max-w-[560px] mx-auto rounded-xl border p-2.5 sm:p-3 flex flex-col gap-2"
+              style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+            >
+              {/* One compact row of 5 simple categories */}
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Puzzle category">
+                {CATEGORY_OPTIONS.map((opt) => {
+                  const active = !dailyMode && category === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setDailyMode(false);
+                        setCategory(opt.id);
+                        setIndex(0);
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
+                      style={{
+                        minHeight: 34,
+                        background: active ? 'var(--accent)' : 'var(--surface-inset)',
+                        borderColor: active ? 'var(--accent)' : 'var(--line)',
+                        color: active ? 'var(--on-accent)' : 'var(--text)',
+                      }}
+                    >
+                      {opt.id === 'all' && <Sparkles className="w-3 h-3" aria-hidden="true" />}
+                      {opt.id === 'mate' && <Zap className="w-3 h-3" aria-hidden="true" />}
+                      {opt.id === 'tactics' && <Target className="w-3 h-3" aria-hidden="true" />}
+                      {opt.id === 'classics' && <Crown className="w-3 h-3" aria-hidden="true" />}
+                      {opt.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  aria-pressed={dailyMode}
+                  onClick={() => setDailyMode(true)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
+                  style={{
+                    minHeight: 34,
+                    background: dailyMode ? 'var(--accent)' : 'var(--surface-inset)',
+                    borderColor: dailyMode ? 'var(--accent)' : 'var(--line)',
+                    color: dailyMode ? 'var(--on-accent)' : 'var(--text)',
+                  }}
+                >
+                  <Calendar className="w-3 h-3" aria-hidden="true" />
+                  Daily
+                </button>
+              </div>
+
+              {/* Single clean Difficulty dropdown + remaining count */}
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  aria-label="Puzzle difficulty"
+                  value={difficulty}
+                  onChange={(e) => {
+                    const nextDiff = e.target.value as PuzzleDifficulty;
+                    setDailyMode(false);
+                    if (category === 'classics') setCategory('all');
+                    setDifficulty(nextDiff);
+                    setIndex(0);
+                  }}
+                  className="h-9 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer focus:outline-none"
+                  style={{
+                    background: 'var(--surface-inset)',
+                    borderColor: 'var(--line)',
+                    color: 'var(--text)',
+                  }}
+                >
+                  {DIFFICULTY_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--subtle)' }}>
+                  {dailyMode ? 'Today’s puzzle' : `${filteredBank.length} left`}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

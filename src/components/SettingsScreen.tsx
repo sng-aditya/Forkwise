@@ -49,14 +49,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   return (
     <div className="w-full min-w-0 max-w-[960px] mx-auto px-4 py-6 flex flex-col gap-5 overflow-x-hidden">
-      <h2 className="text-xl font-bold text-white flex items-center gap-2">
-        <Sliders className="w-5 h-5 text-emerald-400" />
+      <h1 className="text-xl font-bold text-white flex items-center gap-2">
+        <Sliders className="w-5 h-5 text-emerald-400" aria-hidden="true" />
         Profile & Settings
-      </h2>
-      <div className="fw-settings-tabs overflow-x-auto flex-nowrap sm:flex-wrap" aria-label="Settings sections">
-        {([['appearance', 'Appearance'], ['engine', 'Engine'], ['rules', 'Rules']] as const).map(([id, label]) =>
-          <button key={id} className="shrink-0 whitespace-nowrap" aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>
-        )}
+      </h1>
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="fw-settings-tabs overflow-x-auto flex-nowrap sm:flex-wrap"
+      >
+        {([['appearance', 'Appearance'], ['engine', 'Engine'], ['rules', 'Rules']] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={section === id}
+            aria-pressed={section === id}
+            className="shrink-0 whitespace-nowrap"
+            onClick={() => setSection(id)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {/* Board & Appearance */}

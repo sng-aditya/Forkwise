@@ -27,6 +27,7 @@ function stampServiceWorkerVersion() {
           const assetUrl = match[1];
           if (
             assetUrl.includes('vendor-onnx') ||
+            assetUrl.includes('vendor-supabase') ||
             assetUrl.endsWith('.wasm') ||
             assetUrl.endsWith('.onnx')
           ) {
@@ -67,9 +68,28 @@ export default defineConfig({
           if (req.url?.split('?')[0] !== '/api/games') return next();
           try {
             const chunks: Buffer[] = [];
-            for await (const chunk of req) chunks.push(Buffer.from(chunk));
+            let totalBytes = 0;
+            const MAX_DEV_BODY_BYTES = 32 * 1024;
+            for await (const chunk of req) {
+              const buf = Buffer.from(chunk);
+              totalBytes += buf.length;
+              if (totalBytes > MAX_DEV_BODY_BYTES) {
+                res.statusCode = 413;
+                res.end(JSON.stringify({ error: 'Request too large.' }));
+                return;
+              }
+              chunks.push(buf);
+            }
+            const headers = new Headers();
+            if (typeof req.headers['content-type'] === 'string') {
+              headers.set('content-type', req.headers['content-type']);
+            }
+            if (typeof req.headers['content-length'] === 'string') {
+              headers.set('content-length', req.headers['content-length']);
+            }
             const response = await handle(new Request('http://localhost/api/games', {
               method: req.method,
+              headers,
               body: req.method === 'POST' ? Buffer.concat(chunks).toString() : undefined,
             }));
             res.statusCode = response.status;
@@ -84,6 +104,13 @@ export default defineConfig({
     },
   ],
   build: {
+    modulePreload: {
+      resolveDependencies(_url, deps) {
+        return deps.filter(
+          (dep) => !dep.includes('vendor-onnx') && !dep.includes('vendor-supabase')
+        );
+      },
+    },
     rollupOptions: {
       output: {
         manualChunks(id) {

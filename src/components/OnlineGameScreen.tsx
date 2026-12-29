@@ -461,7 +461,7 @@ function ResultDialog({
   const opponentRequested = !!opponentSeat && game.rematchRequests.includes(opponentSeat);
   const isDraw = game.result === '1/2-1/2';
   const score = isDraw ? '½ – ½' : game.result === '1-0' ? '1 – 0' : '0 – 1';
-  const badgeColor = isDraw ? '#f59e0b' : 'var(--accent)';
+  const badgeColor = isDraw ? 'var(--cls-draw-fg)' : 'var(--accent)';
   const Icon = isDraw ? Handshake : Crown;
 
   return (
@@ -482,12 +482,12 @@ function ResultDialog({
         margin: 'auto',
         width: 'min(410px, calc(100vw - 28px))',
         padding: 0,
-        borderRadius: '18px',
+        borderRadius: 'var(--radius-panel)',
         overflow: 'hidden',
         border: '1px solid var(--line)',
         background: 'var(--surface)',
         color: 'var(--text)',
-        boxShadow: '0 24px 64px rgba(0, 0, 0, 0.55)',
+        boxShadow: 'var(--shadow-popover)',
       }}
     >
       <div style={{ height: '3px', width: '100%', background: badgeColor }} />
@@ -677,9 +677,25 @@ function ActiveOnlineGame({
   const session = useRef(readGameSession(id));
   const game = snapshot?.game;
 
-  seatRef.current = game?.seat ?? null;
-  incomingRequestRef.current = incomingRequest;
-  outgoingRequestRef.current = outgoingRequest;
+  useEffect(() => {
+    seatRef.current = game?.seat ?? null;
+  }, [game?.seat]);
+
+  useEffect(() => {
+    incomingRequestRef.current = incomingRequest;
+  }, [incomingRequest]);
+
+  useEffect(() => {
+    outgoingRequestRef.current = outgoingRequest;
+  }, [outgoingRequest]);
+
+  useEffect(() => {
+    session.current = readGameSession(id);
+    prevGameRef.current = null;
+    setIncomingRequest(null);
+    setOutgoingRequest(null);
+    setQueued(null);
+  }, [id]);
 
   const showNotice = (text: string, tone: 'success' | 'neutral' = 'neutral') => {
     setRequestNotice({ text, tone });
@@ -821,10 +837,17 @@ function ActiveOnlineGame({
     };
   }, [id]);
 
+  const shouldTickClock = Boolean(
+    (game?.status === 'active' && game.initialSeconds > 0) ||
+    incomingRequest ||
+    outgoingRequest
+  );
+
   useEffect(() => {
+    if (!shouldTickClock) return;
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [shouldTickClock]);
 
   useEffect(() => {
     if (!controlsOpen) return;
@@ -1292,7 +1315,7 @@ function ActiveOnlineGame({
               aria-modal="false"
               aria-labelledby="incoming-request-title"
               aria-label={`${isTakeback ? 'Takeback' : 'Hint'} approval request`}
-              className="fixed bottom-5 right-5 z-50 w-[min(340px,calc(100vw-28px))] rounded-2xl overflow-hidden shadow-2xl"
+              className="fixed bottom-[calc(20px+env(safe-area-inset-bottom,0px))] right-[calc(14px+env(safe-area-inset-right,0px))] z-50 w-[min(340px,calc(100vw-28px))] rounded-2xl overflow-hidden shadow-2xl"
               style={{
                 background: 'var(--surface)',
                 border: '1px solid var(--accent)',

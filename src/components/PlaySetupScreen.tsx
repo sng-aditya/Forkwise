@@ -430,7 +430,7 @@ export function PlaySetupScreen({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {coreTimeControls.map(({ control, category }) => {
                     const active = !custom && time.id === control.id;
                     return (
@@ -781,7 +781,7 @@ export function PlaySetupScreen({
               disabled={previewPlies === 0}
               title="Reset preview board"
               aria-label="Reset preview board"
-              className="fw-compact-btn min-h-[40px] min-w-[40px] sm:min-h-[36px] sm:min-w-[36px] px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-default shrink-0"
+              className="fw-compact-btn min-h-[40px] min-w-[40px] px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-default shrink-0"
               style={{
                 background: 'var(--surface-inset)',
                 border: '1px solid var(--line)',

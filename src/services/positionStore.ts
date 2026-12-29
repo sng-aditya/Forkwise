@@ -58,7 +58,9 @@ function generatePositionId(): string {
 export function loadAllPositions(): SavedPositionRecord[] {
   try {
     const raw = localStorage.getItem(POSITIONS_KEY);
-    return raw ? (JSON.parse(raw) as SavedPositionRecord[]) : [];
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedPositionRecord[]) : [];
   } catch {
     return [];
   }

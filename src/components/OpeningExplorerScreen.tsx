@@ -323,10 +323,10 @@ export const OpeningExplorerScreen: React.FC<OpeningExplorerScreenProps> = ({
     <div className="max-w-[1160px] mx-auto px-4 py-6 flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold flex items-center gap-2" style={{ color: 'var(--text)' }}>
-            <BookOpen className="w-6 h-6" style={{ color: 'var(--accent)' }} />
+          <h1 className="text-2xl font-bold flex items-center gap-2" style={{ color: 'var(--text)' }}>
+            <BookOpen className="w-6 h-6" style={{ color: 'var(--accent)' }} aria-hidden="true" />
             Opening Explorer
-          </h2>
+          </h1>
           <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>
             Explore Masters win/draw/loss statistics, save lines to your personal repertoire, and
             drill your prepared moves.

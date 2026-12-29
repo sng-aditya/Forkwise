@@ -1,7 +1,7 @@
 import * as v from "react";
 import * as J from "react/jsx-runtime";
 import { Chess as z } from "chess.js";
-import { Bell, Menu, Microscope, Radio, User, EyeOff as Cn, Lightbulb as Cr, ChevronFirst as K, Users as Ta, Eye as Tn, ChevronRight as an, RotateCw as bi, FolderOpen as cr, ChevronLast as en, Volume2 as eo, FileBarChart as er, Play as fi, Redo2 as gi, Handshake as hr, Flag as ir, ChevronLeft as nn, VolumeX as no, Cpu as pn, GitBranch as q, Settings as ta, BookOpen as vt, Undo2 as ya, Dumbbell as yn, Upload as xa, LineChart as xt, Home as _r } from "lucide-react";
+import { Bell, Menu, Microscope, Radio, User, EyeOff as Cn, Lightbulb as Cr, ChevronFirst as K, Eye as Tn, ChevronRight as an, RotateCw as bi, FolderOpen as cr, ChevronLast as en, Volume2 as eo, FileBarChart as er, Play as fi, Handshake as hr, Flag as ir, ChevronLeft as nn, VolumeX as no, Cpu as pn, GitBranch as q, Settings as ta, BookOpen as vt, Undo2 as ya, Dumbbell as yn, Upload as xa, LineChart as xt, Home as _r } from "lucide-react";
 import { ExtraNavigation } from "./components/ExtraNavigation";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { Toast } from "./components/Toast";
@@ -13,20 +13,19 @@ import { GameEndDialog as rd } from "./components/GameEndDialog";
 import { GameReportScreen as dd } from "./components/GameReportScreen";
 import { CLASS_META as od, GameReviewPanel as ld } from "./components/GameReviewPanel";
 import { LandingScreen as hd } from "./components/LandingScreen";
-import { UserMenu as ef } from "./components/UserMenu";
 import { StockfishEngine as rf } from "./engine/stockfishEngine";
-import { getActiveUser as au, getGuestAccount as tu, getUserGames as du, setActiveUser as ou, updateUserPreferences as cu, upsertSavedGame as fu, deleteSavedGame, SAMPLE_OPERA_GAME_PGN } from "./services/storage";
+import { getActiveUser as au, getGuestAccount as tu, getUserGames as du, setActiveUser as ou, updateUserPreferences as cu, upsertSavedGame as fu, deleteSavedGame } from "./services/storage";
 import { buildShareablePositionUrl as nl, getSharedPositionById, readPositionIdFromUrl as rl } from "./services/positionStore";
 import { runFullGameAnalysis as _f } from "./utils/analysis";
 import { ChessPiece as ol, PIECE_THEMES as al } from "./utils/chessPieces";
 import { detectOpening as wu } from "./utils/openings";
-import { parseSinglePgn as Eu } from "./utils/pgnTools";
+import { buildAnnotatedPgn, parseSinglePgn as Eu } from "./utils/pgnTools";
 import { soundEngine as xd } from "./utils/sound";
 import { computeCapturedAndMaterial as Sf } from "./utils/material";
-import { TIME_CONTROL_GROUPS as vf, ALL_TIME_CONTROLS as yf, SCREEN_TITLES as bf } from "./utils/gameSetup";
+import { TIME_CONTROL_GROUPS as vf, ALL_TIME_CONTROLS as yf } from "./utils/gameSetup";
 import { playerInitials } from "./utils/playerName";
 import { PlaySetupScreen } from "./components/PlaySetupScreen";
-import { OnlineGameScreen } from "./components/OnlineGameScreen";
+const OnlineGameScreen = v.lazy(() => import("./components/OnlineGameScreen").then((m) => ({ default: m.OnlineGameScreen })));
 import { AboutUsPage, PrivacyPolicyPage } from "./components/InfoPages";
 import { gameIdFromUrl } from "./services/onlineGames";
 import { evaluateTimeoutResult } from "./utils/chessRules";
@@ -99,6 +98,7 @@ export function App() {
 			holdIntRef.current = setInterval(stepFn, 110);
 		}, 280);
 	};
+	v.useEffect(() => stopHold, []);
 	let [e, t] = v.useState(() => au()), [n, r] = v.useState(() => du(au().id)), [i, a] = v.useState(!1), [o, s] = v.useState(() => initialScreenFromUrl(Boolean(onlineId))), [c, l] = v.useState(`analysis`), [u, d] = v.useState(!1), [f, p] = v.useState(e.preferences.defaultOrientation), [m, h] = v.useState(!1), [g, _] = v.useState(mu[1]), y = g.elo, [b, x] = v.useState(`w`), [S, C] = v.useState(`w`), [w, ee] = v.useState(!1), [T, E] = v.useState(null), [D, te] = v.useState(null), [O, ne] = v.useState(yf[7]), [re, ie] = v.useState(yf[7].initialSeconds), [ae, k] = v.useState(yf[7].initialSeconds), [A, j] = v.useState(() => `game-${Date.now()}`), [oe, se] = v.useState({
 		white: `White`,
 		black: `Black`,
@@ -224,6 +224,7 @@ export function App() {
 				return;
 			}
 			setMissingPositionId(null);
+			setSettingsOpen(!1);
 			const next = resolveScreenFromUrl(window.location.href, false);
 			if (next) s(next);
 		};
@@ -256,6 +257,10 @@ export function App() {
 			}
 			if (mobileDrawer) {
 				setMobileDrawer(null);
+				return;
+			}
+			if (settingsOpen) {
+				setSettingsOpen(!1);
 			}
 		};
 		document.addEventListener("pointerdown", onClickOutside, true);
@@ -337,6 +342,12 @@ export function App() {
 		if (nextScreen !== "analysis") setMissingPositionId(null);
 		if (nextScreen === "online") setOnlineId(gameIdFromUrl(window.location.href));
 		if (nextScreen === "analysis") l("analysis");
+		if (nextScreen === "broadcasts") {
+			const cleanPath = pathForScreen("broadcasts");
+			if (window.location.pathname !== cleanPath || window.location.search || window.location.hash) {
+				window.history.pushState({ screen: "broadcasts" }, "", cleanPath);
+			}
+		}
 		s(nextScreen);
 	};
 	let _t = v.useCallback((n) => {
@@ -558,8 +569,13 @@ export function App() {
 			white: t === `ai` ? a === `w` ? e.displayName : `${r.name} (${r.elo})` : t === `pvp` ? `Friend 1` : `White`,
 			black: t === `ai` ? a === `b` ? e.displayName : `${r.name} (${r.elo})` : t === `pvp` ? `Friend 2` : `Black`,
 			event: t === `ai` ? `vs Stockfish 19` : t === `pvp` ? `Local Pass & Play` : `Analysis Session`,
-			date: new Date().toISOString().slice(0, 10),
-			result: `*`
+			site: `Forkwise`,
+			date: new Date().toISOString().slice(0, 10).replace(/-/g, `.`),
+			round: `?`,
+			result: `*`,
+			whiteElo: t === `ai` && a === `b` ? r.elo : void 0,
+			blackElo: t === `ai` && a === `w` ? r.elo : void 0,
+			timeControl: control.initialSeconds > 0 ? `${control.initialSeconds}+${control.incrementSeconds || 0}` : void 0
 		}), M(i.fen()), le([]), de(0), pe([]), F(null), L(null), E(null), te(null), we(null), Ee(null), lt(!1), ee(!1), setHintsUsed(0), C(a), t === `ai` ? p(a) : t === `pvp` && p(`w`), clockRef.current = createChessClock(control.initialSeconds), ie(control.initialSeconds), k(control.initialSeconds);
 	}, [
 		c,
@@ -752,14 +768,27 @@ export function App() {
 		}
 	};
 	let un = v.useMemo(() => {
-		let e = new z(ce);
-		for (let t of N) try {
-			e.move(t.san);
-		} catch {
-			break;
-		}
-		return e.pgn();
-	}, [ce, N]), dn = v.useCallback((t) => {
+		let opening = N.length > 0 ? wu(N.map((m) => m.san)) : { eco: "", name: "" };
+		let tc = oe.timeControl || (O.initialSeconds > 0 ? `${O.initialSeconds}+${O.incrementSeconds || 0}` : void 0);
+		let wElo = oe.whiteElo ?? (c === `ai` && S === `b` ? g.elo : void 0);
+		let bElo = oe.blackElo ?? (c === `ai` && S === `w` ? g.elo : void 0);
+		return buildAnnotatedPgn(N, {
+			event: oe.event,
+			site: oe.site || `Forkwise`,
+			date: oe.date,
+			round: oe.round || `?`,
+			white: oe.white,
+			black: oe.black,
+			whiteElo: wElo,
+			blackElo: bElo,
+			result: oe.result || `*`,
+			eco: opening.eco || oe.eco,
+			openingName: opening.name || oe.openingName,
+			timeControl: tc,
+			initialFen: ce,
+			analyzedMoves: Te?.moves
+		});
+	}, [ce, N, oe, O.initialSeconds, O.incrementSeconds, c, S, g.elo, Te]), dn = v.useCallback((t) => {
 		if (N.length === 0) return;
 		let n = wu(N.map((e) => e.san)), r = new Date().toISOString();
 		fu({
@@ -820,12 +849,23 @@ export function App() {
 			lt(!1);
 			if (result) {
 				Ee(result);
-				let opening = wu(t.map((m) => m.san)), nowIso = new Date().toISOString(), chess = new z(i);
-				for (let m of t) try {
-					chess.move(m.san);
-				} catch {
-					break;
-				}
+				let opening = wu(t.map((m) => m.san)), nowIso = new Date().toISOString();
+				let exportedPgn = buildAnnotatedPgn(t, {
+					event: r.event,
+					site: r.site || `Forkwise`,
+					date: r.date,
+					round: r.round || `?`,
+					white: r.white,
+					black: r.black,
+					whiteElo: r.whiteElo,
+					blackElo: r.blackElo,
+					result: r.result || `*`,
+					eco: opening.eco,
+					openingName: opening.name,
+					timeControl: r.timeControl,
+					initialFen: i,
+					analyzedMoves: result.moves
+				});
 				fu({
 					id: n,
 					ownerId: e.id,
@@ -836,7 +876,7 @@ export function App() {
 					result: r.result,
 					eco: opening.eco,
 					openingName: opening.name,
-					pgn: chess.pgn(),
+					pgn: exportedPgn,
 					initialFen: i,
 					moves: t,
 					analysisSummary: result,
@@ -946,20 +986,33 @@ export function App() {
 	} : null, rr = bt > 0 ? {
 		from: U[bt - 1].from,
 		to: U[bt - 1].to
-	} : null, ar = (!I || c === `analysis`) && (c === `analysis` || St && (c === `pvp` || c === `ai`)), or = c === `ai` && o === `play` ? S : `both`, sr = (t) => o === `play` && c === `ai` ? t === S ? e.displayName : `${g.name} (${g.elo})` : t === `w` ? oe.white : oe.black, lr = (e) => {
-		let t = !I && wt.turn() === e, n = e === `w` ? _n.capturedByWhite : _n.capturedByBlack, r = e === `w` ? _n.whiteAdvantage : -_n.whiteAdvantage, i = e === `w` ? re : ae, a = o === `play` && c === `ai` && e !== S, s = a && w;
+	} : null, ar = (!I || c === `analysis`) && (c === `analysis` || St && (c === `pvp` || c === `ai`)), or = c === `ai` && o === `play` ? S : `both`, sr = (t) => o === `play` && c === `ai` ? t === S ? e.displayName : `${g.name} (${g.elo})` : t === `w` ? oe.white : oe.black, matchBotByName = (name) => {
+		let normalized = (name || ``).trim().toLowerCase();
+		if (!normalized) return null;
+		return mu.find((bot) => {
+			let bName = bot.name.toLowerCase();
+			return normalized === bName || normalized === `${bName} (${bot.elo})` || normalized.startsWith(`${bName} (`);
+		}) || null;
+	}, safeInitials = (name, color) => {
+		let clean = (name || ``).replace(/[^a-zA-Z0-9\s]/g, ``).trim();
+		if (!clean) return playerInitials(name, color);
+		let parts = clean.split(/\s+/).filter(Boolean);
+		if (!parts.length) return color.toUpperCase();
+		return parts.map((w) => w[0]).slice(0, 2).join(``).toUpperCase();
+	}, lr = (e) => {
+		let displayName = sr(e), t = !I && wt.turn() === e, n = e === `w` ? _n.capturedByWhite : _n.capturedByBlack, r = e === `w` ? _n.whiteAdvantage : -_n.whiteAdvantage, i = e === `w` ? re : ae, a = o === `play` && c === `ai` && e !== S, matchedBot = a ? g : matchBotByName(displayName), s = a && w;
 		return J.jsxs(`div`, {
 			className: `fw-player-strip flex items-center justify-between px-3 py-2 rounded-xl border transition ${t ? `bg-slate-800/90 border-emerald-500/40 shadow-md` : `bg-slate-900/70 border-white/10`}`,
 			children: [J.jsxs(`div`, {
 				className: `flex items-center gap-2.5 min-w-0`,
-				children: [a ? J.jsx(hu, {
-					bot: g,
+				children: [matchedBot ? J.jsx(hu, {
+					bot: matchedBot,
 					className: `w-8 h-8`
 				}) : J.jsx(`div`, {
 					className: `w-7 h-7 rounded-lg flex items-center justify-center border shrink-0 ${e === `w` ? `bg-slate-100 text-slate-900 border-slate-300` : `bg-slate-800 text-white border-slate-600`}`,
 					children: J.jsx(`span`, {
 						className: `text-xs font-bold`,
-						children: playerInitials(sr(e), e)
+						children: safeInitials(displayName, e)
 					})
 				}), J.jsxs(`div`, {
 					className: `flex flex-col min-w-0`,
@@ -967,7 +1020,7 @@ export function App() {
 						className: `flex items-center gap-2`,
 						children: [J.jsx(`span`, {
 							className: `text-sm font-semibold text-white truncate`,
-							children: sr(e)
+							children: displayName
 						}), s && J.jsx(`span`, {
 							className: `text-[11px] text-sky-400 animate-pulse font-medium`,
 							children: `Thinking...`
@@ -1300,11 +1353,14 @@ export function App() {
 							ne(control); h(autoFlip); l("pvp"); tn("pvp", "w", g, control); s("play");
 						}
 					}),
-					o === "online" && J.jsx(OnlineGameScreen, {
-						id: onlineId, defaultName: e.displayName, boardTheme: V.boardTheme, pieceTheme: V.pieceTheme,
-						onOpenGame: openOnline,
-						onNewGame: () => safeNav("play-setup"),
-						onReview: (pgn) => { if (mn(pgn)) s("review"); }
+					o === "online" && J.jsx(v.Suspense, {
+						fallback: J.jsx(`div`, { className: `fw-loading`, role: `status`, children: `Loading online game…` }),
+						children: J.jsx(OnlineGameScreen, {
+							id: onlineId, defaultName: e.displayName, boardTheme: V.boardTheme, pieceTheme: V.pieceTheme,
+							onOpenGame: openOnline,
+							onNewGame: () => safeNav("play-setup"),
+							onReview: (pgn) => { if (mn(pgn)) s("review"); }
+						}, onlineId || `online-empty`)
 					}),
 					o === `landing` && J.jsx(hd, {
 						recentGame: n[0],
@@ -1442,7 +1498,7 @@ export function App() {
 							role: mobileDrawer ? `dialog` : undefined,
 							"aria-modal": mobileDrawer ? `true` : undefined,
 							"aria-label": mobileDrawer ? (mobileDrawer === `options` ? `Game Options` : mobileDrawer === `review` ? `Game Review` : mobileDrawer === `engine` ? `Engine Analysis` : `Moves and Controls`) : undefined,
-							className: `${mobileDrawer ? `fixed inset-x-0 bottom-[58px] z-50 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-slate-950 p-3 shadow-2xl` : `hidden`} lg:static lg:inset-auto lg:z-auto lg:max-h-none lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:flex lg:col-span-5 flex-col gap-3`,
+							className: `${mobileDrawer ? `fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom,0px))] z-50 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-slate-950 p-3 shadow-2xl` : `hidden`} lg:static lg:inset-auto lg:z-auto lg:max-h-none lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:flex lg:col-span-5 flex-col gap-3`,
 							children: [
 								mobileDrawer && J.jsxs(`div`, {
 									className: `flex lg:hidden items-center justify-between pb-2 mb-2 border-b border-white/10`,
@@ -1711,6 +1767,8 @@ export function App() {
 											onClick: () => {
 												navigator.clipboard.writeText(nl(nt.position_id)).then(() => {
 													at(!0), setTimeout(() => at(!1), 1800);
+												}).catch(() => {
+													showToast(`Could not copy link. Copy it from the address bar.`, `warning`);
 												});
 											},
 											className: `px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold cursor-pointer`,
@@ -1853,7 +1911,7 @@ export function App() {
 									},
 									onImportPgnOrFen: mn,
 									onToggleEnginePaused: () => _e((e) => !e),
-									onSaveGame: () => dn(),
+									onSaveGame: () => { dn(); showToast(`Game saved to library.`); },
 									onOpenReport: () => s(`report`),
 									onRetryMistake: (e) => {
 										tt(e || null), s(`training`);
@@ -1939,6 +1997,7 @@ export function App() {
 				]
 			}),
 			!u && mobileDrawer && J.jsx(`div`, {
+				"aria-hidden": `true`,
 				onClick: () => setMobileDrawer(null),
 				className: `lg:hidden fixed inset-0 bg-black/55 z-40`
 			}),
@@ -1947,9 +2006,10 @@ export function App() {
 				className: `mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 bg-slate-950 border-t border-white/10 flex items-center z-50`,
 				children: [
 					J.jsxs(`button`, {
+						"aria-expanded": mobileDrawer === `options`,
 						onClick: () => setMobileDrawer((d) => d === `options` ? null : `options`),
 						className: dr(mobileDrawer === `options`),
-						children: [J.jsx(Menu, { className: `w-5 h-5` }), `Menu`]
+						children: [J.jsx(Menu, { className: `w-5 h-5`, "aria-hidden": `true` }), `Menu`]
 					}, `b-menu`),
 					J.jsxs(`button`, {
 						onPointerDown: () => startHold(() => P ? F((cur) => cur ? { ...cur, viewPly: Math.max(0, cur.viewPly - 1) } : null) : de((e) => Math.max(0, e - 1))),
@@ -1965,7 +2025,7 @@ export function App() {
 						disabled: (o === `play` && (!!I || hintsRemaining <= 0)) || w,
 						className: dr(!1),
 						title: hintLimit === 0 ? `No hints vs Advanced bot` : hintLimit !== Infinity ? `${hintsRemaining}/${hintLimit} hints remaining` : `Show best move`,
-						children: [J.jsx(Cr, { className: `w-5 h-5` }), hintLimit !== Infinity ? `Best ${hintsRemaining}/${hintLimit}` : `Best`]
+						children: [J.jsx(Cr, { className: `w-5 h-5`, "aria-hidden": `true` }), hintLimit !== Infinity ? `${hintsRemaining}/${hintLimit}` : `Best`]
 					}, `b-best`),
 					J.jsxs(`button`, {
 						onPointerDown: () => startHold(() => P ? F((cur) => cur ? { ...cur, viewPly: Math.min(cur.moves.length, cur.viewPly + 1) } : null) : de((e) => Math.min(N.length, e + 1))),

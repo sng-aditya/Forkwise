@@ -159,12 +159,18 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
   };
 
   const processFile = (file: File) => {
-    if (!file.type.startsWith('image/')) return;
+    if (!file.type.startsWith('image/')) {
+      setPasteHint('Please upload a valid image file (PNG, JPG, or WebP).');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async () => {
       if (typeof reader.result === 'string') {
         await processDataUrl(reader.result);
       }
+    };
+    reader.onerror = () => {
+      setPasteHint('Could not read the selected image file. Please try another file.');
     };
     reader.readAsDataURL(file);
   };
@@ -253,10 +259,15 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
 
   const handleCopyLink = (id: string) => {
     const url = buildShareablePositionUrl(id);
-    navigator.clipboard.writeText(url).then(() => {
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 1800);
-    });
+    navigator.clipboard
+      .writeText(url)
+      .then(() => {
+        setCopiedId(id);
+        setTimeout(() => setCopiedId(null), 1800);
+      })
+      .catch(() => {
+        setPasteHint('Could not copy link automatically. Please copy it from the address bar.');
+      });
   };
 
   const displayRanks = orientation === 'w' ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
@@ -759,14 +770,17 @@ export const ImageToAnalysisScreen: React.FC<ImageToAnalysisScreenProps> = ({
                     )}
                   </button>
                   <button
+                    type="button"
+                    aria-label="Delete saved position"
                     onClick={() => {
+                      if (!window.confirm('Delete this saved position link?')) return;
                       deleteSharedPosition(pos.position_id);
                       setSavedPositions(loadAllPositions());
                     }}
                     className="p-1.5 rounded-lg bg-slate-800 hover:bg-red-900/60 text-red-300 cursor-pointer"
                     title="Revoke / Delete position"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
               </div>

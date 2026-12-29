@@ -146,9 +146,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
     {
       id: 'analyse',
       label: 'Analyse Game',
-      subtitle: 'Depth eval & review',
+      subtitle: 'PGN, FEN & screenshot',
       icon: <LineChart className="w-4 h-4" />,
-      onClick: () => onNavigate('analysis'),
+      onClick: () => onNavigate('analyse'),
     },
     {
       id: 'puzzles',

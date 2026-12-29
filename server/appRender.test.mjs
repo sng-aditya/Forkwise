@@ -23,7 +23,18 @@ test('the application renders its home and invite entry points', async () => {
     assert.match(home, /Play Chess/);
     globalThis.window.location.href = 'http://localhost:5173/?game=12345678-1234-1234-1234-123456789abc';
     const invite = renderToString(createElement(App));
-    assert.match(invite, /Shared game/);
+    assert.match(invite, /Loading online game…/);
+    const { OnlineGameScreen } = await server.ssrLoadModule('/src/components/OnlineGameScreen.tsx');
+    const onlineHtml = renderToString(createElement(OnlineGameScreen, {
+      id: '12345678-1234-1234-1234-123456789abc',
+      defaultName: 'Guest',
+      boardTheme: 'classic-wood',
+      pieceTheme: 'cburnett',
+      onOpenGame: () => {},
+      onNewGame: () => {},
+      onReview: () => {},
+    }));
+    assert.match(onlineHtml, /Shared game/);
   } finally {
     await server.close();
     globalThis.window = previousWindow;

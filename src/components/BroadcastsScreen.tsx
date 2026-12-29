@@ -95,26 +95,30 @@ interface CachedPositionEval {
 }
 
 const MOVE_LIST_BADGE: Partial<
-  Record<MoveClassification, { label: string; className: string; title: string }>
+  Record<MoveClassification, { label: string; bg: string; fg: string; title: string }>
 > = {
   blunder: {
     label: '??',
-    className: 'bg-red-600 text-white border border-red-700/60 shadow-sm',
+    bg: 'var(--cls-blunder-bg)',
+    fg: 'var(--cls-blunder-on)',
     title: 'Blunder',
   },
   mistake: {
     label: '?',
-    className: 'bg-amber-500 text-slate-950 border border-amber-600/60 shadow-sm',
+    bg: 'var(--cls-mistake-bg)',
+    fg: 'var(--cls-mistake-on)',
     title: 'Mistake',
   },
   inaccuracy: {
     label: '?!',
-    className: 'bg-sky-600 text-white border border-sky-700/60 shadow-sm',
+    bg: 'var(--cls-inaccuracy-bg)',
+    fg: 'var(--cls-inaccuracy-on)',
     title: 'Inaccuracy',
   },
   best: {
     label: '★',
-    className: 'bg-emerald-600 text-white border border-emerald-700/60 shadow-sm',
+    bg: 'var(--cls-best-bg)',
+    fg: 'var(--cls-best-on)',
     title: 'Best move',
   },
 };
@@ -193,8 +197,11 @@ function renderMoveListBadge(cls: MoveClassification | null | undefined) {
   if (!meta) return null;
   return (
     <span
+      data-cls-badge="true"
       title={meta.title}
-      className={`inline-flex items-center justify-center rounded px-1 py-0 text-[9px] font-black leading-[14px] shrink-0 ${meta.className}`}
+      aria-label={meta.title}
+      className="inline-flex items-center justify-center rounded px-1 py-0 text-[10px] font-black leading-[14px] shrink-0 shadow-sm"
+      style={{ backgroundColor: meta.bg, color: meta.fg }}
     >
       {meta.label}
     </span>
@@ -573,6 +580,7 @@ const TourImage: React.FC<{
       alt={alt}
       loading="lazy"
       decoding="async"
+      referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
     />
@@ -912,7 +920,8 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       setUpcomingItems(res.data.upcoming);
       setTopError(null);
       setFilter((prev) => {
-        if (prev === 'live' && res.data.active.filter((i) => i.round?.ongoing).length === 0) {
+        const hasLive = res.data.active.some((i) => Boolean(i.round?.ongoing));
+        if (prev === 'live' && !hasLive) {
           return 'active';
         }
         return prev;
@@ -2423,7 +2432,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         aria-modal="true"
         aria-labelledby="fw-player-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg max-h-[85vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-lg max-h-[85dvh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
         style={{
           backgroundColor: 'var(--surface)',
           borderColor: 'var(--line)',
@@ -2678,13 +2687,13 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     }
 
     return (
-      <div className="w-full min-w-0 max-w-[1360px] mx-auto px-3 sm:px-4 py-2 flex flex-col gap-2.5 overflow-x-clip">
+      <div className="w-full max-w-[1360px] min-w-0 mx-auto px-3 sm:px-4 py-2 flex flex-col gap-2.5 overflow-x-hidden">
         {staleBanner}
 
         {/* Board-first layout: flexible big desktop board, compact right panel, zero bloat */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start min-w-0 w-full">
-          <div className="lg:col-span-7 xl:col-span-8 flex justify-center min-w-0 w-full">
-            <div className="w-full max-w-[min(740px,calc(100dvh-165px))] grid grid-cols-[minmax(0,1fr)_28px] sm:grid-cols-[minmax(0,1fr)_32px] gap-x-2 gap-y-1.5 min-w-0">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start min-w-0 w-full max-w-full">
+          <div className="lg:col-span-7 xl:col-span-8 flex justify-center min-w-0 w-full max-w-full">
+            <div className="w-full max-w-[min(740px,calc(100dvh-165px))] grid grid-cols-[minmax(0,1fr)_26px] sm:grid-cols-[minmax(0,1fr)_30px] gap-x-1.5 gap-y-1.5 min-w-0">
               {/* Top player strip (Black) — exact pixel width of board */}
               <div className="col-start-1 row-start-1 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-xs min-w-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2748,7 +2757,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
               </div>
 
               {/* ChessBoard in col 1, reserved EvalBar in col 2 (exact height match, zero shift) */}
-              <div className="col-start-1 row-start-2 min-w-0 aspect-square">
+              <div className="col-start-1 row-start-2 min-w-0 w-full aspect-square">
                 <ChessBoard
                   fen={displayedFen}
                   orientation="w"
@@ -2772,7 +2781,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                 />
               </div>
               <div
-                className={`col-start-2 row-start-2 w-full flex transition-opacity duration-200 ${
+                className={`col-start-2 row-start-2 w-full h-full min-w-0 flex self-stretch overflow-hidden rounded-sm transition-opacity duration-200 [&_.fw-eval-bar]:w-full [&_.fw-eval-bar]:h-full [&_.fw-eval-bar]:border-0 [&_.fw-eval-bar]:shadow-none [&_.fw-eval-bar]:rounded-sm ${
                   engineEnabled ? 'opacity-100' : 'opacity-0 pointer-events-none'
                 }`}
                 aria-hidden={!engineEnabled}
@@ -2847,9 +2856,9 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           </div>
 
           {/* Right-Side Info Panel */}
-          <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-2.5 min-w-0">
+          <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-2.5 min-w-0 w-full max-w-full">
             {/* Minimal inline navigation & quick actions */}
-            <div className="flex items-center justify-between gap-1.5 px-1">
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 px-1 min-w-0 w-full max-w-full">
               <button
                 type="button"
                 onClick={() => setFocusedGameId(null)}
@@ -2942,7 +2951,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             </div>
 
             {/* 1. Evaluation & Engine Control Card */}
-            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 flex flex-col gap-2 text-xs">
+            <div className="w-full max-w-full min-w-0 overflow-hidden bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 flex flex-col gap-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Cpu className={`w-4 h-4 shrink-0 ${engineEnabled ? 'text-emerald-400' : 'text-[var(--muted)]'}`} />
@@ -3092,7 +3101,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             </div>
 
             {/* 2. Moves Card with inner-container scroll & crisp Live return button */}
-            <div className="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 flex flex-col gap-2">
+            <div className="w-full max-w-full min-w-0 overflow-hidden bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--line)]">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="text-xs font-bold text-[var(--text)]">Moves ({playedMoves.length})</span>
@@ -3207,12 +3216,12 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
               ) : (
                 <div
                   ref={moveListContainerRef}
-                  className="min-h-[220px] max-h-[280px] overflow-y-auto flex flex-col gap-0.5 pr-1"
+                  className="w-full min-w-0 min-h-[220px] max-h-[280px] overflow-y-auto overflow-x-hidden flex flex-col gap-0.5 pr-1"
                 >
                   {moveRows.map((row) => (
                     <div
                       key={row.moveNumber}
-                      className="grid grid-cols-[2rem_1fr_1fr] items-center text-xs font-mono"
+                      className="grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)] items-center text-xs font-mono min-w-0"
                     >
                       <span className="text-[var(--subtle)] text-[11px]">{row.moveNumber}.</span>
                       {row.white ? (
@@ -3228,7 +3237,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                                 : row.white!.index
                             );
                           }}
-                          className={`text-left px-2 py-0.5 rounded cursor-pointer transition flex items-center justify-between gap-1 ${
+                          className={`min-w-0 text-left px-2 py-0.5 rounded cursor-pointer transition flex items-center justify-between gap-1 ${
                             !inVariation && effectiveHistoryIndex === row.white.index
                               ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
                               : 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
@@ -3256,7 +3265,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                                 : row.black!.index
                             );
                           }}
-                          className={`text-left px-2 py-0.5 rounded cursor-pointer transition flex items-center justify-between gap-1 ${
+                          className={`min-w-0 text-left px-2 py-0.5 rounded cursor-pointer transition flex items-center justify-between gap-1 ${
                             !inVariation && effectiveHistoryIndex === row.black.index
                               ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
                               : 'text-[var(--text)] hover:bg-[var(--surface-raised)]'
@@ -3279,7 +3288,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
 
             {/* 3. Compact event metadata line */}
             {metaParts.length > 0 && (
-              <div className="bg-[var(--surface)] border border-[var(--line)] rounded-xl px-3 py-2 text-[11px] text-[var(--muted)] truncate">
+              <div className="w-full max-w-full min-w-0 bg-[var(--surface)] border border-[var(--line)] rounded-xl px-3 py-2 text-[11px] text-[var(--muted)] truncate">
                 {metaParts.join(' · ')}
               </div>
             )}
@@ -3287,7 +3296,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         </div>
 
         {/* Other Live Boards Strip at Bottom */}
-        <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--line)] min-w-0 w-full overflow-hidden">
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--line)] min-w-0 w-full max-w-full overflow-x-hidden">
           <div className="text-xs font-bold text-[var(--muted)]">Other Boards ({games.length})</div>
           <div className="fw-no-scrollbar flex gap-2.5 overflow-x-auto pb-2 min-w-0 w-full max-w-full">
             {games.map((g) => {
@@ -3297,7 +3306,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   key={g.id}
                   type="button"
                   onClick={() => setFocusedGameId(g.id)}
-                  className="w-40 shrink-0 text-left rounded-xl p-2 border flex flex-col gap-1.5 cursor-pointer transition"
+                  className="w-40 shrink-0 text-left rounded-xl p-2 border flex flex-col gap-1.5 cursor-pointer transition overflow-hidden"
                   style={
                     active
                       ? { backgroundColor: 'var(--accent-soft)', borderColor: 'var(--accent)' }
@@ -3345,18 +3354,30 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
     const ongoing = selected.round.ongoing || roundDetail?.round?.ongoing;
 
     return (
-      <div className="w-full min-w-0 max-w-[1240px] mx-auto px-4 py-5 flex flex-col gap-4">
+      <div className="w-full max-w-[1240px] min-w-0 mx-auto px-3 sm:px-4 py-4 sm:py-5 flex flex-col gap-4 overflow-x-hidden">
         <div
-          className="flex flex-wrap items-center justify-between gap-3 border rounded-2xl p-4"
+          className="w-full max-w-full min-w-0 overflow-hidden flex flex-wrap items-center justify-between gap-3 border rounded-2xl p-4"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <TourImage
               src={roundDetail?.round?.image || selected.round.image || selected.tour.image}
               alt={selected.tour.name}
-              className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[var(--line)]"
+              className="w-12 h-12 rounded-xl object-cover shrink-0 border border-[var(--line)] bg-[var(--surface-inset)]"
+              fallback={
+                <div
+                  className="w-12 h-12 rounded-xl shrink-0 border flex items-center justify-center"
+                  style={{
+                    backgroundColor: 'var(--accent-soft)',
+                    borderColor: 'var(--line)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <Trophy className="w-5 h-5" />
+                </div>
+              }
             />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg font-bold truncate" style={{ color: 'var(--text)' }}>
                   {selected.tour.name}
@@ -3420,7 +3441,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         {(tourRounds.length > 1 || loadingTourRounds) && (
           <nav
             aria-label="Tournament rounds"
-            className="fw-no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 -mt-1"
+            className="fw-no-scrollbar w-full max-w-full min-w-0 flex items-center gap-1.5 overflow-x-auto pb-1 -mt-1"
           >
             {tourRounds.length > 0 ? (
               tourRounds.map((r, rIdx) => {
@@ -3472,7 +3493,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
         <div
           role="tablist"
           aria-label="Round view"
-          className="flex w-full sm:w-auto sm:inline-flex p-1 rounded-xl border gap-1"
+          className="flex w-full max-w-full min-w-0 sm:w-auto sm:inline-flex p-1 rounded-xl border gap-1 overflow-x-auto"
           style={{ backgroundColor: 'var(--surface-inset)', borderColor: 'var(--line)' }}
         >
           {([
@@ -3558,7 +3579,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
             </button>
           </div>
         ) : subTab === 'boards' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div className="w-full max-w-full min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {games.map((g) => {
               const [w, b] = g.players;
               const isLive = g.status === '*';
@@ -3575,10 +3596,10 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                       setFocusedGameId(g.id);
                     }
                   }}
-                  className="text-left border rounded-2xl p-3 flex flex-col gap-2 cursor-pointer transition-colors"
+                  className="w-full min-w-0 overflow-hidden text-left border rounded-2xl p-3 flex flex-col gap-2 cursor-pointer transition-colors"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="min-w-0 flex items-center justify-between gap-2 text-[11px]">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -3616,7 +3637,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
 
                   <MiniBoard fen={g.fen} lastMove={g.lastMove} status={g.status} />
 
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="min-w-0 flex items-center justify-between gap-2 text-[11px]">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -3671,7 +3692,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           </div>
         ) : subTab === 'pairings' ? (
           <div
-            className="border rounded-2xl overflow-hidden"
+            className="w-full max-w-full min-w-0 border rounded-2xl overflow-hidden"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
           >
             {games.map((g, idx) => {
@@ -3777,7 +3798,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           </div>
         ) : (
           <div
-            className="border rounded-2xl overflow-x-auto"
+            className="w-full max-w-full min-w-0 border rounded-2xl overflow-x-auto"
             style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
           >
             {loadingStandingsRounds && (
@@ -3891,8 +3912,8 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
   }
 
   return (
-    <div className="w-full min-w-0 max-w-[1200px] mx-auto px-4 py-6 flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="w-full max-w-[1200px] min-w-0 mx-auto px-3 sm:px-4 py-5 sm:py-6 flex flex-col gap-5 overflow-x-hidden">
+      <div className="w-full min-w-0 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2" style={{ color: 'var(--text)' }}>
             <Radio className="w-5 h-5" style={{ color: 'var(--accent)' }} />
@@ -3957,7 +3978,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
       <div
         role="tablist"
         aria-label="Broadcast filter"
-        className="fw-broadcast-tabs flex w-full sm:w-auto sm:inline-flex p-1 rounded-xl border gap-1"
+        className="fw-broadcast-tabs flex w-full max-w-full min-w-0 sm:w-auto sm:inline-flex p-1 rounded-xl border gap-1 overflow-x-auto"
         style={{ backgroundColor: 'var(--surface-inset)', borderColor: 'var(--line)' }}
       >
         <button
@@ -3965,7 +3986,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           role="tab"
           aria-selected={filter === 'live'}
           onClick={() => setFilter('live')}
-          className="flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          className="flex-1 sm:flex-initial px-2.5 sm:px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
           style={
             filter === 'live'
               ? { backgroundColor: 'var(--danger)', color: '#ffffff' }
@@ -3979,7 +4000,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           role="tab"
           aria-selected={filter === 'active'}
           onClick={() => setFilter('active')}
-          className="flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          className="flex-1 sm:flex-initial px-2.5 sm:px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
           style={
             filter === 'active'
               ? { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }
@@ -3993,7 +4014,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           role="tab"
           aria-selected={filter === 'upcoming'}
           onClick={() => setFilter('upcoming')}
-          className="flex-1 sm:flex-initial px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+          className="flex-1 sm:flex-initial px-2.5 sm:px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
           style={
             filter === 'upcoming'
               ? { backgroundColor: 'var(--accent)', color: 'var(--on-accent)' }
@@ -4052,7 +4073,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="w-full max-w-full min-w-0 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {visibleItems.map((item) => {
             const isLive = Boolean(item.round?.ongoing);
             const meta = [item.tour.info?.location, item.tour.info?.tc].filter(Boolean).join(' · ');
@@ -4067,7 +4088,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                   setStaleError(null);
                   setSelected(item);
                 }}
-                className="text-left border rounded-2xl overflow-hidden flex flex-col cursor-pointer transition-colors"
+                className="w-full min-w-0 text-left border rounded-2xl overflow-hidden flex flex-col cursor-pointer transition-colors"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--line)' }}
               >
                 {item.tour.image && (
@@ -4077,12 +4098,16 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                       alt={item.tour.name}
                       className="w-full h-full object-cover"
                       fallback={
-                        <div className="w-full h-full flex items-center justify-center">
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[var(--accent-soft)] to-[var(--surface-inset)] border-b border-[var(--line)]">
                           <div
-                            className="w-9 h-9 rounded-xl flex items-center justify-center"
-                            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                            className="w-10 h-10 rounded-xl flex items-center justify-center border"
+                            style={{
+                              backgroundColor: 'var(--surface)',
+                              borderColor: 'var(--line)',
+                              color: 'var(--accent)',
+                            }}
                           >
-                            <Trophy className="w-4 h-4" />
+                            <Trophy className="w-5 h-5" />
                           </div>
                         </div>
                       }
@@ -4098,7 +4123,7 @@ export const BroadcastsScreen: React.FC<BroadcastsScreenProps> = ({ onOpenPgn })
                     )}
                   </div>
                 )}
-                <div className="p-4 flex flex-col gap-2">
+                <div className="p-4 flex flex-col gap-2 min-w-0 w-full">
                   {!item.tour.image && (
                     <div className="flex items-start justify-between gap-2">
                       <div

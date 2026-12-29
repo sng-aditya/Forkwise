@@ -59,6 +59,7 @@ export const GameLibraryScreen: React.FC<GameLibraryScreenProps> = ({
 
   return (
     <div className="w-full min-w-0 max-w-[1200px] mx-auto px-4 py-6 flex flex-col gap-4">
+      <h1 className="sr-only">Game Library</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"

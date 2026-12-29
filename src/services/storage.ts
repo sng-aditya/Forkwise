@@ -56,7 +56,9 @@ function loadAccounts(): UserAccount[] {
   try {
     const raw = localStorage.getItem(ACCOUNTS_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as UserAccount[];
+    const parsedRaw: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsedRaw)) return [];
+    const parsed = parsedRaw as UserAccount[];
     const migratePieces = !localStorage.getItem('forkwise_minimal_default_v1');
     const accounts = parsed.map((a) => ({
       ...a,
@@ -91,7 +93,12 @@ function saveAccounts(accounts: UserAccount[]) {
 }
 
 export function getActiveUser(): UserAccount {
-  const activeId = localStorage.getItem(ACTIVE_USER_KEY);
+  let activeId: string | null = null;
+  try {
+    activeId = localStorage.getItem(ACTIVE_USER_KEY);
+  } catch {
+    activeId = null;
+  }
   const accounts = loadAccounts();
   const found = accounts.find((a) => a.id === activeId);
   if (found) return found;
