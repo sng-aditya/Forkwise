@@ -9,6 +9,8 @@ import {
   Save,
   Sparkles,
   Upload,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type {
   AnalyzedMove,
@@ -19,6 +21,9 @@ import type {
   MoveClassification,
 } from '../types/chess';
 import { EvalGraph } from './EvalGraph';
+import { extractCoachFacts } from '../utils/coachFacts';
+import { buildCoachCommentary, buildCoachSummary } from '../utils/coachCommentary';
+import { createCoachVoice } from '../utils/coachVoice';
 
 interface GameReviewPanelProps {
   summary: GameAnalysisSummary | null;
@@ -93,11 +98,16 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(true);
+  const [voiceSpeed, setVoiceSpeed] = useState<number>(1.0);
+  const coachVoiceRef = useRef<ReturnType<typeof createCoachVoice> | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    coachVoiceRef.current = createCoachVoice({ muted: true, speed: 1.0 });
     return () => {
+      coachVoiceRef.current?.stop();
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     };
@@ -113,6 +123,90 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
       .sort((a, b) => b.expectedPointsLoss - a.expectedPointsLoss)
       .slice(0, 6);
   }, [summary]);
+
+  const sageCommentary = useMemo(() => {
+    if (!summary || !activeAnalyzedMove) return null;
+    const facts = extractCoachFacts({
+      fenBefore: activeAnalyzedMove.fenBefore,
+      fenAfter: activeAnalyzedMove.fenAfter,
+      moveUci: activeAnalyzedMove.uciNotation,
+      moveSan: activeAnalyzedMove.sanNotation,
+      engineLineUci: activeAnalyzedMove.principalVariation,
+      mateBefore: activeAnalyzedMove.mateBefore,
+      mateAfter: activeAnalyzedMove.mateAfter,
+      isBook: activeAnalyzedMove.moveClassification === 'book',
+    });
+    const isTurningPoint = keyMoments[0]?.plyNumber === activeAnalyzedMove.plyNumber;
+    return buildCoachCommentary({
+      ply: activeAnalyzedMove.plyNumber,
+      moveSan: activeAnalyzedMove.sanNotation,
+      moveUci: activeAnalyzedMove.uciNotation,
+      classification: activeAnalyzedMove.moveClassification,
+      facts,
+      bestMoveSan: activeAnalyzedMove.bestMoveSan,
+      bestMoveUci: activeAnalyzedMove.bestMoveUci,
+      engineLine: activeAnalyzedMove.principalVariation,
+      isTurningPoint,
+    }).item;
+  }, [summary, activeAnalyzedMove, keyMoments]);
+
+  const sageSummary = useMemo(() => {
+    if (!summary) return null;
+    const turning = keyMoments[0];
+    return buildCoachSummary({
+      opening: summary.openingName ? { name: summary.openingName } : null,
+      counts: {
+        blunders: (summary.whiteCounts.blunder || 0) + (summary.blackCounts.blunder || 0),
+        mistakes: (summary.whiteCounts.mistake || 0) + (summary.blackCounts.mistake || 0),
+        inaccuracies: (summary.whiteCounts.inaccuracy || 0) + (summary.blackCounts.inaccuracy || 0),
+        best: (summary.whiteCounts.best || 0) + (summary.blackCounts.best || 0),
+      },
+      accuracy:
+        summary.whiteAccuracy !== undefined
+          ? Math.round((summary.whiteAccuracy + summary.blackAccuracy) / 2)
+          : 'incomplete',
+      biggestTurningPoint: turning
+        ? {
+            ply: turning.plyNumber,
+            moveSan: turning.sanNotation,
+            side: turning.playerColor === 'w' ? 'white' : 'black',
+            swingWc: turning.expectedPointsLoss,
+            bestMoveSan: turning.bestMoveSan,
+          }
+        : null,
+    });
+  }, [summary, keyMoments]);
+
+  const handleSpeakSage = () => {
+    const text = sageCommentary?.text || (sageSummary ? `${sageSummary.intro} ${sageSummary.body}` : '');
+    if (!text) return;
+    const voice = coachVoiceRef.current;
+    if (!voice || !voice.isSupported()) return;
+    voice.activate();
+    if (voiceMuted) {
+      setVoiceMuted(false);
+      voice.setMuted(false);
+    }
+    voice.setSpeed(voiceSpeed);
+    voice.speak(text, { userInitiated: true });
+  };
+
+  const handleToggleVoiceMute = () => {
+    const next = !voiceMuted;
+    setVoiceMuted(next);
+    const voice = coachVoiceRef.current;
+    if (voice) {
+      voice.setMuted(next);
+      if (next) voice.stop();
+    }
+  };
+
+  const handleCycleVoiceSpeed = () => {
+    const speeds = [1.0, 1.25, 1.5];
+    const next = speeds[(speeds.indexOf(voiceSpeed) + 1) % speeds.length];
+    setVoiceSpeed(next);
+    coachVoiceRef.current?.setSpeed(next);
+  };
 
   const handleImport = () => {
     const trimmed = importText.trim();
@@ -385,8 +479,8 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                     </span>
                     <span className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--text)' }}>
                       <span
-                        className="font-mono font-extrabold text-[11px] px-1.5 py-0.5 rounded"
-                        style={{ color: meta.hex, backgroundColor: `${meta.hex}20` }}
+                        className={`font-mono font-extrabold text-[11px] px-1.5 py-0.5 rounded ${meta.bg}`}
+                        style={{ color: meta.hex }}
                       >
                         {meta.badge}
                       </span>
@@ -400,6 +494,94 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
               })}
             </div>
 
+            {/* Sage Coach Card (Minimal Knight Mentor + Deterministic Verified Commentary) */}
+            {(sageCommentary || sageSummary) && (
+              <div
+                className="rounded-xl p-3 flex flex-col gap-2"
+                style={{
+                  backgroundColor: 'var(--surface-inset)',
+                  border: '1px solid var(--line)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      aria-hidden="true"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border"
+                      style={{
+                        backgroundColor: 'var(--accent-soft)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current">
+                        <path d="M19 22H5v-2h14v2M17 18H7l1-3c-1.5-.8-2.8-2-3.5-3.6-.3-.7-.1-1.6.5-2.1L9 6l.5-2.5c.1-.5.6-.8 1.1-.6l1.7.7C13.6 3.2 15 3.6 16 4.7c1.6 1.7 2 4.3 1.4 7.3L17 18z" />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold" style={{ color: 'var(--text)' }}>
+                          Sage
+                        </span>
+                        <span
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                          style={{ backgroundColor: 'var(--surface-raised)', color: 'var(--muted)' }}
+                        >
+                          {activeAnalyzedMove
+                            ? `${activeAnalyzedMove.moveNumber}.${activeAnalyzedMove.playerColor === 'b' ? '..' : ''} ${activeAnalyzedMove.sanNotation}`
+                            : 'Summary'}
+                        </span>
+                      </div>
+                      {sageCommentary && (
+                        <div className="text-[11px] truncate" style={{ color: 'var(--accent)' }}>
+                          {sageCommentary.caption}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleCycleVoiceSpeed}
+                      title="Voice speed"
+                      aria-label={`Voice speed ${voiceSpeed}x`}
+                      className="px-1.5 py-1 rounded-md text-[10px] font-mono font-semibold cursor-pointer tabular-nums"
+                      style={{
+                        backgroundColor: 'var(--surface-raised)',
+                        border: '1px solid var(--line)',
+                        color: 'var(--muted)',
+                      }}
+                    >
+                      {voiceSpeed}x
+                    </button>
+                    <button
+                      type="button"
+                      onClick={voiceMuted ? handleSpeakSage : handleToggleVoiceMute}
+                      title={voiceMuted ? 'Read commentary aloud' : 'Mute voice'}
+                      aria-label={voiceMuted ? 'Read commentary aloud' : 'Mute voice'}
+                      className="w-7 h-7 rounded-md flex items-center justify-center cursor-pointer"
+                      style={{
+                        backgroundColor: voiceMuted ? 'var(--surface-raised)' : 'var(--accent-soft)',
+                        border: `1px solid ${voiceMuted ? 'var(--line)' : 'var(--accent)'}`,
+                        color: voiceMuted ? 'var(--muted)' : 'var(--accent)',
+                      }}
+                    >
+                      {voiceMuted ? (
+                        <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <p className="text-xs leading-relaxed m-0" style={{ color: 'var(--text)' }}>
+                  {sageCommentary
+                    ? sageCommentary.text
+                    : `${sageSummary?.intro ?? ''} ${sageSummary?.body ?? ''}`.trim()}
+                </p>
+              </div>
+            )}
+
             {/* Active Flagged Move Strip */}
             {activeAnalyzedMove &&
               PURE_DWC_CLASSES.includes(activeAnalyzedMove.moveClassification) && (
@@ -407,7 +589,7 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                   className="rounded-lg p-2.5 text-xs flex items-center justify-between gap-2"
                   style={{
                     backgroundColor: 'var(--surface-inset)',
-                    border: `1px solid ${CLASS_META[activeAnalyzedMove.moveClassification].hex}55`,
+                    border: '1px solid var(--line)',
                   }}
                 >
                   <div className="min-w-0">
@@ -435,10 +617,9 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${CLASS_META[activeAnalyzedMove.moveClassification].bg}`}
                       style={{
                         color: CLASS_META[activeAnalyzedMove.moveClassification].hex,
-                        backgroundColor: `${CLASS_META[activeAnalyzedMove.moveClassification].hex}22`,
                       }}
                     >
                       {CLASS_META[activeAnalyzedMove.moveClassification].badge}{' '}
@@ -494,8 +675,8 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className="font-mono font-extrabold text-[10px] w-5 text-center rounded py-0.5 shrink-0"
-                            style={{ color: meta.hex, backgroundColor: `${meta.hex}20` }}
+                            className={`font-mono font-extrabold text-[10px] w-5 text-center rounded py-0.5 shrink-0 ${meta.bg}`}
+                            style={{ color: meta.hex }}
                           >
                             {meta.badge}
                           </span>
