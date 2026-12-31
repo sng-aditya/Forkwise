@@ -1140,7 +1140,7 @@ export function App() {
 														children: t.name
 													}, e))
 												})] }),
-												J.jsxs(`label`, { children: [`Sound theme`, J.jsx(`select`, {
+												J.jsxs(`label`, { children: [`Sound theme`, J.jsxs(`select`, {
 													value: V.soundPack || `classic`,
 													onChange: (e) => {
 														const nextPack = e.target.value;
@@ -1640,7 +1640,7 @@ export function App() {
 												N.length > 0 && J.jsxs(`button`, {
 													type: `button`,
 													onClick: () => setConfirmAction(`resign`),
-													className: `px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-900/60 text-xs font-semibold text-red-300 flex items-center gap-1.5 cursor-pointer ml-auto`,
+													className: `px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-900/60 text-xs font-semibold text-red-300 flex items-center gap-1.5 cursor-pointer`,
 													children: [J.jsx(ir, { className: `w-3.5 h-3.5` }), `Resign`]
 												})
 											]

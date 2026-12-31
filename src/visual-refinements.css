@@ -428,8 +428,8 @@ body,
 
 .fw-app .fw-eval-bar > .fw-eval-label {
   background: transparent;
-  padding-inline: 4px;
-  letter-spacing: -0.02em;
+  padding-inline: 0;
+  letter-spacing: -0.03em;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -463,6 +463,8 @@ body,
 @media (max-width: 1023px) {
   .fw-app .fw-board-stage {
     padding: 8px 4px;
+    justify-content: center;
+    min-height: calc(100dvh - 118px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
   .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
     width: min(100%, 740px);

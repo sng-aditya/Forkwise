@@ -605,26 +605,34 @@ const MiniBoard = React.memo<{
   const whiteKind: 'win' | 'loss' | 'draw' =
     status === '1-0' ? 'win' : status === '0-1' ? 'loss' : 'draw';
 
-  const getHalfStyle = (kind: 'win' | 'loss' | 'draw'): React.CSSProperties => {
+  const getBadgeStyle = (kind: 'win' | 'loss' | 'draw'): React.CSSProperties => {
     if (kind === 'win') {
       return {
-        backgroundColor: 'rgba(6, 78, 59, 0.36)',
-        boxShadow: 'inset 0 0 0 1px rgba(52, 211, 153, 0.45)',
-        color: '#ffffff',
-        textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+        backgroundColor: 'rgba(6, 95, 70, 0.88)',
+        border: '1px solid rgba(52, 211, 153, 0.65)',
+        color: '#ecfdf5',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.45)',
       };
     }
     if (kind === 'loss') {
       return {
-        backgroundColor: 'rgba(15, 23, 42, 0.52)',
-        color: '#ffffff',
-        textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+        backgroundColor: 'rgba(15, 23, 42, 0.82)',
+        border: '1px solid rgba(148, 163, 184, 0.35)',
+        color: '#cbd5e1',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
+        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.4)',
       };
     }
     return {
-      backgroundColor: 'rgba(15, 23, 42, 0.38)',
-      color: '#ffffff',
-      textShadow: '0 2px 6px rgba(0,0,0,0.9)',
+      backgroundColor: 'rgba(24, 24, 27, 0.78)',
+      border: '1px solid rgba(244, 244, 245, 0.35)',
+      color: '#f4f4f5',
+      backdropFilter: 'blur(8px)',
+      WebkitBackdropFilter: 'blur(8px)',
+      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.4)',
     };
   };
 
@@ -672,18 +680,23 @@ const MiniBoard = React.memo<{
           <div
             aria-label={`Result: ${status}`}
             className="absolute inset-0 z-10 flex flex-col w-full h-full pointer-events-none select-none"
+            style={{ backgroundColor: 'rgba(10, 14, 12, 0.22)' }}
           >
-            <div
-              className="flex-1 w-full flex items-center justify-center border-b border-white/25 text-xl sm:text-2xl font-black tabular-nums leading-none"
-              style={getHalfStyle(blackKind)}
-            >
-              {blackLabel}
+            <div className="flex-1 w-full flex items-center justify-center">
+              <span
+                className="inline-flex items-center justify-center min-w-[2.15rem] h-7 px-2.5 rounded-full text-sm sm:text-base font-extrabold tabular-nums leading-none"
+                style={getBadgeStyle(blackKind)}
+              >
+                {blackLabel}
+              </span>
             </div>
-            <div
-              className="flex-1 w-full flex items-center justify-center text-xl sm:text-2xl font-black tabular-nums leading-none"
-              style={getHalfStyle(whiteKind)}
-            >
-              {whiteLabel}
+            <div className="flex-1 w-full flex items-center justify-center">
+              <span
+                className="inline-flex items-center justify-center min-w-[2.15rem] h-7 px-2.5 rounded-full text-sm sm:text-base font-extrabold tabular-nums leading-none"
+                style={getBadgeStyle(whiteKind)}
+              >
+                {whiteLabel}
+              </span>
             </div>
           </div>
         )}

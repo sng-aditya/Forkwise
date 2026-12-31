@@ -1141,19 +1141,38 @@ export async function fetchLichessDailyPuzzle(
   return result.ok ? result.data : null;
 }
 
+const CLOUD_EVAL_MISS_TTL_MS = 10 * 60 * 1000;
+const cloudEvalMissCache = new Map<string, number>();
+
 /**
  * Fetches Lichess public cloud Stockfish evaluation cache when available.
+ * Negative-caches HTTP 404 responses for 10 minutes to avoid spamming uncached FENs.
  */
 export async function fetchLichessCloudEval(
   fen: string,
   options?: LichessRequestOptions
 ): Promise<LichessCloudEval | null> {
+  const cacheKey = fen.trim();
+  const cachedMissAt = cloudEvalMissCache.get(cacheKey);
+  if (cachedMissAt !== undefined) {
+    if (Date.now() - cachedMissAt < CLOUD_EVAL_MISS_TTL_MS) {
+      return null;
+    }
+    cloudEvalMissCache.delete(cacheKey);
+  }
+
   const result = await fetchJsonWithGuard(
-    `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=3`,
+    `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(cacheKey)}&multiPv=3`,
     validateCloudEval,
     options
   );
-  return result.ok ? result.data : null;
+  if (!result.ok) {
+    if (result.error.kind === 'http' && result.error.status === 404) {
+      cloudEvalMissCache.set(cacheKey, Date.now());
+    }
+    return null;
+  }
+  return result.data;
 }
 
 /**

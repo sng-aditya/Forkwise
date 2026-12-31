@@ -34,7 +34,7 @@ export const EvalBar: React.FC<EvalBarProps> = ({ scoreCp, scoreMate, orientatio
     <div
       role="img"
       aria-label={`Position evaluation: ${label}`}
-      className="fw-eval-bar w-7 sm:w-8 self-stretch rounded-md overflow-hidden flex flex-col relative select-none shrink-0"
+      className="fw-eval-bar w-4 sm:w-5 lg:w-6 self-stretch rounded-[4px] border border-white/15 overflow-hidden flex flex-col relative select-none shrink-0"
       title={`Evaluation: ${label}`}
     >
       {/* Top section */}
@@ -60,8 +60,8 @@ export const EvalBar: React.FC<EvalBarProps> = ({ scoreCp, scoreMate, orientatio
       {/* Readable numeric advantage with explicit contrast-safe ink */}
       <span
         aria-hidden="true"
-        className={`fw-eval-label absolute left-0 right-0 text-center text-[10px] leading-none font-bold tracking-tight pointer-events-none tabular-nums px-0.5 ${
-          labelAtBottom ? 'bottom-1.5' : 'top-1.5'
+        className={`fw-eval-label absolute left-0 right-0 text-center text-[8px] sm:text-[9px] leading-none font-bold tracking-tighter pointer-events-none tabular-nums px-0 ${
+          labelAtBottom ? 'bottom-1' : 'top-1'
         }`}
         style={{
           color: labelOnWhite ? '#0f172a' : '#f8fafc',
