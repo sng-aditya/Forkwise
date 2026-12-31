@@ -287,7 +287,7 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                 {savedNotice ? 'Saved!' : 'Save'}
               </button>
             )}
-            {totalPlies > 0 && !isAnalyzingGame && (
+            {totalPlies > 0 && !isAnalyzingGame && summary && (
               <button
                 type="button"
                 onClick={onRunFullReview}
@@ -297,12 +297,41 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                   color: 'var(--on-accent)',
                 }}
               >
-                <Activity className="w-3.5 h-3.5" />
-                {summary ? 'Re-Analyze' : 'Analyze Game'}
+                <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                Re-run Review
               </button>
             )}
           </div>
         </div>
+
+        {/* Ready-to-Review Primary CTA when a PGN is loaded but not reviewed yet */}
+        {totalPlies > 0 && !summary && !isAnalyzingGame && (
+          <div
+            className="rounded-lg p-3.5 flex flex-col items-center text-center gap-2.5"
+            style={{
+              backgroundColor: 'var(--surface-inset)',
+              border: '1px solid var(--accent)',
+            }}
+          >
+            <p className="text-xs leading-relaxed m-0" style={{ color: 'var(--muted)' }}>
+              <strong style={{ color: 'var(--text)' }}>{totalPlies} plies loaded.</strong> Run
+              move-by-move Stockfish review for accuracy, blunder/mistake badges, and Sage&apos;s
+              explanations.
+            </p>
+            <button
+              type="button"
+              onClick={onRunFullReview}
+              className="w-full py-2.5 px-4 rounded-xl text-sm font-bold transition cursor-pointer flex items-center justify-center gap-2"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--on-accent)',
+              }}
+            >
+              <Activity className="w-4 h-4" aria-hidden="true" />
+              Run Game Review
+            </button>
+          </div>
+        )}
 
         {/* Empty State */}
         {totalPlies === 0 && (
