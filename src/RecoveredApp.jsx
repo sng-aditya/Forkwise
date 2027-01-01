@@ -108,10 +108,10 @@ export function App() {
 	}), [ce, M] = v.useState(new z().fen()), [N, le] = v.useState([]), [ue, de] = v.useState(0), [fe, pe] = v.useState([]), [P, F] = v.useState(null), [I, L] = v.useState(null), [me, he] = v.useState(!0), [ge, _e] = v.useState(!1), [ve, R] = v.useState([]), [ye, be] = v.useState({
 		cp: 0,
 		mate: null
-	}), [xe, Se] = v.useState(!1), [Ce, we] = v.useState(null), [Te, Ee] = v.useState(null), [et, tt] = v.useState(null), [nt, rt] = v.useState(null), [it, at] = v.useState(!1), [ot, st] = v.useState(null), [ct, lt] = v.useState(!1), [ut, dt] = v.useState({
+	}), [xe, Se] = v.useState(!1), [Ce, we] = v.useState(null), [bestLineArrow, setBestLineArrow] = v.useState(null), [Te, Ee] = v.useState(null), [et, tt] = v.useState(null), [nt, rt] = v.useState(null), [it, at] = v.useState(!1), [ot, st] = v.useState(null), [ct, lt] = v.useState(!1), [ut, dt] = v.useState({
 		done: 0,
 		total: 0
-	}), [analysisError, setAnalysisError] = v.useState(null), [analysisStalled, setAnalysisStalled] = v.useState(!1), B = v.useRef(null), ft = v.useRef(null), pt = v.useRef(!1), analysisRunIdRef = v.useRef(0), mt = v.useRef(!1), ht = v.useRef({
+	}), [analysisError, setAnalysisError] = v.useState(null), [analysisStalled, setAnalysisStalled] = v.useState(!1), B = v.useRef(null), ft = v.useRef(null), reviewEngineRef = v.useRef(null), pt = v.useRef(!1), analysisRunIdRef = v.useRef(0), mt = v.useRef(!1), ht = v.useRef({
 		gameId: A,
 		ply: 0
 	}), V = e.preferences;
@@ -120,12 +120,13 @@ export function App() {
 		ie(Math.ceil(clockRef.current.w));
 		k(Math.ceil(clockRef.current.b));
 	};
-	v.useEffect(() => (B.current = new rf(), ft.current = new rf(), () => {
-		B.current?.destroy(), ft.current?.destroy();
+	v.useEffect(() => (B.current = new rf(), ft.current = new rf(), reviewEngineRef.current = new rf(), () => {
+		B.current?.destroy(), ft.current?.destroy(), reviewEngineRef.current?.destroy();
 	}), []);
 	const cancelAnalysis = v.useCallback(() => {
 		pt.current = !0;
 		analysisRunIdRef.current += 1;
+		reviewEngineRef.current?.stop();
 		ft.current?.stop();
 		lt(!1);
 		setAnalysisError(null);
@@ -504,7 +505,7 @@ export function App() {
 			}, 240);
 		};
 		const e = (ev) => {
-			if (ev.target instanceof HTMLTextAreaElement || ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || document.querySelector(`dialog[open]`) || !Et) return;
+			if (ev.defaultPrevented || ev.target instanceof HTMLTextAreaElement || ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || (ev.target instanceof HTMLElement && ev.target.isContentEditable) || document.querySelector(`dialog[open]`) || !Et) return;
 			if (ev.key === `ArrowLeft` || ev.key === `ArrowRight`) {
 				ev.preventDefault();
 				if (ev.repeat) return;
@@ -819,11 +820,13 @@ export function App() {
 		H
 	]), fn = async (t = N, n = A, r = oe, i = ce) => {
 		if (t.length === 0 || ct) return;
-		let a = ft.current;
+		let a = reviewEngineRef.current || ft.current;
 		if (!a) {
 			setAnalysisError("Analysis engine is not ready yet. Please try again in a moment.");
 			return;
 		}
+		ft.current?.stop();
+		Se(!1);
 		const runId = ++analysisRunIdRef.current;
 		pt.current = !1;
 		setAnalysisError(null);
@@ -849,6 +852,7 @@ export function App() {
 			lt(!1);
 			if (result) {
 				Ee(result);
+				setMobileDrawer(null);
 				let opening = wu(t.map((m) => m.san)), nowIso = new Date().toISOString();
 				let exportedPgn = buildAnnotatedPgn(t, {
 					event: r.event,
@@ -899,6 +903,7 @@ export function App() {
 			pt.current = !0;
 			analysisRunIdRef.current += 1;
 			B.current?.stop();
+			reviewEngineRef.current?.stop();
 			ft.current?.stop();
 			lt(!1);
 			setAnalysisError(null);
@@ -925,7 +930,7 @@ export function App() {
 				event: t.event,
 				date: t.date,
 				result: t.result
-			}), M(t.initialFen), le(t.moves), de(t.moves.length), pe([]), we(null), F(null), L(null), Ee(null), l(`analysis`), s(`analysis`), !0) : !1;
+			}), M(t.initialFen), le(t.moves), de(t.moves.length), pe([]), we(null), F(null), L(null), Ee(null), l(`analysis`), s(`review`), !0) : !1;
 		}
 	}, hn = (e, t = `review`) => {
 		j(e.id), se({
@@ -962,6 +967,9 @@ export function App() {
 		N.length,
 		xn
 	]);
+	v.useEffect(() => {
+		o !== `review` && setBestLineArrow(null);
+	}, [o]);
 	let wn = ye.cp, En = ye.mate, tr = v.useMemo(() => {
 		if (!me || o !== `analysis` && o !== `review`) return null;
 		let e = P ? void 0 : Te?.moves[ue];
@@ -980,7 +988,7 @@ export function App() {
 		ue,
 		c,
 		xn
-	]), nr = Sn ? {
+	]), nr = o === `review` && Sn ? {
 		square: Sn.to,
 		classification: Sn.moveClassification
 	} : null, rr = bt > 0 ? {
@@ -1053,7 +1061,7 @@ export function App() {
 				}(i)
 			})]
 		});
-	}, ur = (e) => `w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer ${e ? `bg-emerald-600 text-white shadow` : `text-slate-300 hover:text-white hover:bg-slate-800/80`}`, dr = (e) => `flex-1 py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${e ? `text-emerald-400` : `text-slate-400 hover:text-white`}`, fr = V.themeMode === `light` || (V.themeMode === `system` && systemPrefersLight);
+	}, ur = (e) => `w-full px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition cursor-pointer ${e ? `bg-emerald-600 text-white shadow` : `text-slate-300 hover:text-white hover:bg-slate-800/80`}`, dr = (e) => `flex-1 py-2 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${e ? `text-emerald-400` : `text-slate-400 hover:text-white`}`, fr = V.themeMode === `light` || (V.themeMode === `system` && systemPrefersLight), isInlineReview = o === `review` && mobileDrawer !== `options`, showMobileDrawer = Boolean(mobileDrawer) && !isInlineReview;
 	return J.jsxs(`div`, {
 		className: `fw-app min-h-[100dvh] w-full overflow-x-hidden bg-[#0b1120] text-slate-100 flex ${o === `landing` ? `fw-home-shell` : ``} ${fr ? `forkwise-light` : ``}`,
 		children: [
@@ -1064,7 +1072,7 @@ export function App() {
 			}),
 			J.jsxs(`div`, {
 				id: `workspace-content`,
-				className: `flex-1 flex flex-col min-w-0 ${Et ? `h-[100dvh] overflow-hidden lg:h-auto lg:overflow-visible pb-[58px] lg:pb-0` : `pb-16 lg:pb-0`}`,
+				className: `flex-1 flex flex-col min-w-0 ${Et && o !== `review` ? `h-[100dvh] overflow-hidden lg:h-auto lg:overflow-visible pb-[58px] lg:pb-0` : `pb-16 lg:pb-0`}`,
 				children: [
 					!u && J.jsx(`header`, {
 						className: `sticky top-0 w-full shrink-0 border-b border-[var(--line)] bg-[var(--surface-inset)] z-40`,
@@ -1382,14 +1390,14 @@ export function App() {
 						onReanalyze: () => fn()
 					}),
 					Et && J.jsxs(`div`, {
-						className: `fw-board-stage flex-1 min-h-0 max-w-[1360px] w-full mx-auto px-0.5 py-1 lg:px-4 lg:py-5 flex flex-col justify-center lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start`,
+						className: `fw-board-stage ${o === `review` ? `fw-board-stage--review` : ``} flex-1 min-h-0 max-w-[1360px] w-full mx-auto px-0.5 py-1 lg:px-4 lg:py-5 flex flex-col ${o === `review` ? `justify-start gap-4 pb-4` : `justify-center`} lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start`,
 						children: [J.jsx(`div`, {
 							className: `${u ? `lg:col-span-12` : `lg:col-span-7`} w-full flex justify-center`,
 							children: J.jsxs(`div`, {
 							className: `fw-board-stack flex flex-col gap-1.5 lg:gap-2 w-full max-w-[700px] min-w-0`,
 								children: [
 									J.jsx(`div`, {
-										className: `fw-move-ticker bg-slate-900/80 border border-white/10 rounded-lg px-2 h-[34px] flex items-center`,
+										className: `fw-move-ticker bg-slate-900/80 border border-white/10 rounded-lg px-2 h-[34px] flex items-center ${u ? `` : isInlineReview ? `md:hidden` : `lg:hidden`}`,
 										children: U.length === 0 ? J.jsx(`span`, {
 											className: `text-[11px] text-slate-500 px-1`,
 											children: `Moves appear here`
@@ -1421,7 +1429,7 @@ export function App() {
 														interactive: ar,
 														allowedColor: or,
 														lastMove: rr,
-														bestMoveArrow: tr,
+														bestMoveArrow: bestLineArrow || tr,
 														hintArrow: Ce,
 														premoveColor: o === `play` && c === `ai` ? S : void 0,
 														queuedPremove: T,
@@ -1495,12 +1503,12 @@ export function App() {
 								]
 							})
 						}), !u && J.jsxs(`div`, {
-							role: mobileDrawer ? `dialog` : undefined,
-							"aria-modal": mobileDrawer ? `true` : undefined,
-							"aria-label": mobileDrawer ? (mobileDrawer === `options` ? `Game Options` : mobileDrawer === `review` ? `Game Review` : mobileDrawer === `engine` ? `Engine Analysis` : `Moves and Controls`) : undefined,
-							className: `${mobileDrawer ? `fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom,0px))] z-50 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-slate-950 p-3 shadow-2xl` : `hidden`} lg:static lg:inset-auto lg:z-auto lg:max-h-none lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:flex lg:col-span-5 flex-col gap-3`,
+							role: showMobileDrawer ? `dialog` : undefined,
+							"aria-modal": showMobileDrawer ? `true` : undefined,
+							"aria-label": showMobileDrawer ? (mobileDrawer === `options` ? `Game Options` : mobileDrawer === `review` ? `Game Review` : mobileDrawer === `engine` ? `Engine Analysis` : `Moves and Controls`) : undefined,
+							className: `${showMobileDrawer ? `fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom,0px))] z-50 max-h-[72dvh] overflow-y-auto rounded-t-2xl border-t border-white/15 bg-slate-950 p-3 shadow-2xl flex` : isInlineReview ? `flex w-full max-w-[740px] mx-auto px-1 pb-2` : `hidden`} lg:static lg:inset-auto lg:z-auto lg:max-h-none lg:max-w-none lg:mx-0 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:flex lg:col-span-5 flex-col gap-3`,
 							children: [
-								mobileDrawer && J.jsxs(`div`, {
+								showMobileDrawer && J.jsxs(`div`, {
 									className: `flex lg:hidden items-center justify-between pb-2 mb-2 border-b border-white/10`,
 									children: [
 										J.jsx(`span`, { className: `text-sm font-bold text-white capitalize`, children: mobileDrawer === `options` ? `Game Options` : mobileDrawer === `review` ? `Game Review` : mobileDrawer === `engine` ? `Engine Analysis` : `Moves & Controls` }),
@@ -1892,7 +1900,10 @@ export function App() {
 										})
 									})]
 								}),
-								o !== `play` && mobileDrawer !== `options` && J.jsx(ld, {
+								o !== `play` && mobileDrawer !== `options` && J.jsx(`div`, {
+									id: o === `review` ? `fw-review-panel` : undefined,
+									className: o === `review` ? `order-first scroll-mt-16` : ``,
+									children: J.jsx(ld, {
 									summary: Te,
 									isAnalyzingGame: ct,
 									analysisProgress: ut,
@@ -1907,18 +1918,26 @@ export function App() {
 									fen: G,
 									onRunFullReview: () => fn(),
 									onSelectPly: (e) => {
-										F(null), de(e);
+										F(null), setBestLineArrow(null), de(e);
 									},
 									onImportPgnOrFen: mn,
 									onToggleEnginePaused: () => _e((e) => !e),
 									onSaveGame: () => { dn(); showToast(`Game saved to library.`); },
 									onOpenReport: () => s(`report`),
+									onFlipBoard: () => p((cur) => cur === `w` ? `b` : `w`),
+									playerPerspective: oe.white === e.displayName ? `w` : oe.black === e.displayName ? `b` : `neutral`,
+									result: oe.result,
+									onShowBestLine: (uci) => {
+										setBestLineArrow(uci && uci.length >= 4 ? { from: uci.slice(0, 2), to: uci.slice(2, 4) } : null);
+									},
+									onClearBestLine: () => setBestLineArrow(null),
 									onRetryMistake: (e) => {
 										tt(e || null), s(`training`);
 									},
 									onApplyEngineMove: (e) => {
 										e.length >= 4 && on(e.slice(0, 2), e.slice(2, 4), e.length > 4 ? e[4] : void 0);
 									}
+									})
 								})
 							]
 						})]
@@ -1996,7 +2015,7 @@ export function App() {
 					})
 				]
 			}),
-			!u && mobileDrawer && J.jsx(`div`, {
+			!u && showMobileDrawer && J.jsx(`div`, {
 				"aria-hidden": `true`,
 				onClick: () => setMobileDrawer(null),
 				className: `lg:hidden fixed inset-0 bg-black/55 z-40`
@@ -2041,12 +2060,16 @@ export function App() {
 							if (o === `play`) {
 								if (N.length > 0 && !Te && !ct) fn();
 								else { l(`analysis`); s(`review`); }
+							} else if (o === `review`) {
+								setMobileDrawer(null);
+								if (N.length > 0 && !Te && !ct) fn();
+								else document.getElementById(`fw-review-panel`)?.scrollIntoView({ behavior: `smooth`, block: `start` });
 							} else {
 								if (N.length > 0 && !Te && !ct) fn();
 								setMobileDrawer(`review`);
 							}
 						},
-						className: dr(mobileDrawer === `review`),
+						className: dr(o === `review` || mobileDrawer === `review`),
 						children: [J.jsx(er, { className: `w-5 h-5` }), `Analyse`]
 					}, `b-analyse`)
 				]

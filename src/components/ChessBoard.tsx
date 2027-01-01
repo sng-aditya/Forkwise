@@ -97,7 +97,7 @@ export const CLASSIFICATION_BADGE: Record<
   great: { label: '!', bg: '#2563a8', fg: '#ffffff', ring: 'rgba(37,99,168,0.45)', title: 'Great' },
   best: { label: '★', bg: '#81b64c', fg: '#111827', ring: 'rgba(129,182,76,0.42)', title: 'Best' },
   excellent: { label: '✓', bg: '#96bc4b', fg: '#111827', ring: 'rgba(150,188,75,0.35)', title: 'Excellent' },
-  good: { label: '✓', bg: '#739f49', fg: '#111827', ring: 'rgba(115,159,73,0.3)', title: 'Good' },
+  good: { label: '○', bg: '#739f49', fg: '#111827', ring: 'rgba(115,159,73,0.3)', title: 'Good' },
   book: { label: 'B', bg: '#a88865', fg: '#111827', ring: 'rgba(168,136,101,0.35)', title: 'Book' },
   inaccuracy: { label: '?!', bg: '#56b4e9', fg: '#111827', ring: 'rgba(86,180,233,0.45)', title: 'Inaccuracy' },
   mistake: { label: '?', bg: '#e6912c', fg: '#111827', ring: 'rgba(230,145,44,0.45)', title: 'Mistake' },
@@ -108,14 +108,38 @@ export const CLASSIFICATION_BADGE: Record<
 const renderBadgeGlyph = (cls: MoveClassification, label: string) => {
   if (cls === 'book') {
     return (
-      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-none stroke-current" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className="w-[58%] h-[58%] fill-none stroke-current"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
         <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
         <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
       </svg>
     );
   }
-  return <span className="leading-none tracking-tighter font-black">{label}</span>;
+  const isDouble = label.length > 1;
+  return (
+    <span
+      aria-hidden="true"
+      className={`leading-none font-black select-none ${isDouble ? 'tracking-[-0.06em] text-[0.9em]' : 'text-[1em]'}`}
+    >
+      {label}
+    </span>
+  );
 };
+
+const BOARD_BADGE_CLASSIFICATIONS = new Set<MoveClassification>([
+  'best',
+  'great',
+  'book',
+  'inaccuracy',
+  'mistake',
+  'blunder',
+]);
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
@@ -180,6 +204,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const promoTriggerRef = useRef<HTMLElement | null>(null);
   const promoFirstBtnRef = useRef<HTMLButtonElement | null>(null);
   const prevPiecesRef = useRef<Map<Square, TrackedPiece>>(new Map());
+  const lastFocusSourceRef = useRef<'pointer' | 'keyboard'>('pointer');
+  const [isKeyboardFocus, setIsKeyboardFocus] = useState(false);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [focusSquare, setFocusSquare] = useState<Square>(orientation === 'w' ? 'a8' : 'h1');
@@ -216,6 +242,23 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   useEffect(() => {
     if (!showAnnotationTools) setAnnotationMode(false);
   }, [showAnnotationTools]);
+
+  useEffect(() => {
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        lastFocusSourceRef.current = 'keyboard';
+      }
+    };
+    const onWindowPointerDown = () => {
+      lastFocusSourceRef.current = 'pointer';
+    };
+    window.addEventListener('keydown', onWindowKeyDown, true);
+    window.addEventListener('pointerdown', onWindowPointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', onWindowKeyDown, true);
+      window.removeEventListener('pointerdown', onWindowPointerDown, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!pendingPromotion) return;
@@ -418,6 +461,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent, sq: Square) => {
+    lastFocusSourceRef.current = 'pointer';
+    setIsKeyboardFocus(false);
     if (e.button === 2 || (e.button === 0 && annotationMode)) {
       e.preventDefault();
       setRightDragFrom(sq);
@@ -503,36 +548,42 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const handleSquareKey = (event: React.KeyboardEvent, square: Square, row: number, col: number) => {
     if (event.key === 'ArrowUp') {
+      if (lastFocusSourceRef.current !== 'keyboard') return;
       event.preventDefault();
       event.stopPropagation();
       focusSquareAt(row - 1, col);
       return;
     }
     if (event.key === 'ArrowDown') {
+      if (lastFocusSourceRef.current !== 'keyboard') return;
       event.preventDefault();
       event.stopPropagation();
       focusSquareAt(row + 1, col);
       return;
     }
     if (event.key === 'ArrowLeft') {
+      if (lastFocusSourceRef.current !== 'keyboard') return;
       event.preventDefault();
       event.stopPropagation();
       focusSquareAt(row, col - 1);
       return;
     }
     if (event.key === 'ArrowRight') {
+      if (lastFocusSourceRef.current !== 'keyboard') return;
       event.preventDefault();
       event.stopPropagation();
       focusSquareAt(row, col + 1);
       return;
     }
     if (event.key === 'Home') {
+      if (lastFocusSourceRef.current !== 'keyboard') return;
       event.preventDefault();
       event.stopPropagation();
       focusSquareAt(event.ctrlKey ? 0 : row, 0);
       return;
     }
     if (event.key === 'End') {
+      if (lastFocusSourceRef.current !== 'keyboard') return;
       event.preventDefault();
       event.stopPropagation();
       focusSquareAt(event.ctrlKey ? 7 : row, 7);
@@ -665,6 +716,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         className={`grid grid-cols-8 grid-rows-8 w-full h-full ${scrollFriendly ? 'touch-pan-y' : 'touch-none'}`}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setIsKeyboardFocus(false);
+          }
+        }}
         onPointerCancel={() => {
           setDragState(null);
           setRightDragFrom(null);
@@ -706,11 +762,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   tabIndex={interactive && focusSquare === sq ? 0 : -1}
                   aria-label={labelParts.join(', ')}
                   aria-selected={isSelected}
-                  onFocus={() => setFocusSquare(sq)}
+                  onFocus={() => {
+                    setFocusSquare(sq);
+                    setIsKeyboardFocus(lastFocusSourceRef.current === 'keyboard');
+                  }}
                   onKeyDown={e => handleSquareKey(e, sq, rIdx, fIdx)}
                   onPointerDown={(e) => handlePointerDown(e, sq)}
                   style={{ backgroundColor: isLight ? themeColors.light : themeColors.dark }}
-                  className="relative flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400"
+                  className={`relative flex items-center justify-center cursor-pointer focus:outline-none ${isKeyboardFocus && focusSquare === sq ? 'ring-2 ring-inset ring-sky-400' : ''}`}
                 >
                   {isLastMove && (
                     <div
@@ -807,14 +866,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         })}
       </div>
 
-      {/* Lichess-style classification badge on destination square (only ?!, ?, ??) */}
+      {/* Lichess-style classification badge on destination square (best, great, book, ?!, ?, ??) */}
       {moveBadge &&
-        (moveBadge.classification === 'inaccuracy' ||
-          moveBadge.classification === 'mistake' ||
-          moveBadge.classification === 'blunder') &&
+        BOARD_BADGE_CLASSIFICATIONS.has(moveBadge.classification) &&
         (() => {
           const fileIdx = FILES.indexOf(moveBadge.square[0]);
           const rankIdx = RANKS.indexOf(moveBadge.square[1]);
+          if (fileIdx < 0 || rankIdx < 0) return null;
           const col = orientation === 'w' ? fileIdx : 7 - fileIdx;
           const row = orientation === 'w' ? rankIdx : 7 - rankIdx;
           const meta = CLASSIFICATION_BADGE[moveBadge.classification];
@@ -822,19 +880,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           return (
             <div
               key={`${moveBadge.square}-${moveBadge.classification}`}
-              role="img"
-              aria-label={meta.title}
-              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center text-[10px] sm:text-[12px] font-black shadow-md"
+              className="absolute z-30 pointer-events-none w-[12.5%] h-[12.5%]"
               style={{
-                right: `calc(${(7 - col) * 12.5}% + 2px)`,
-                top: `calc(${row * 12.5}% + 2px)`,
-                backgroundColor: meta.bg,
-                color: meta.fg,
-                boxShadow: '0 2px 6px rgba(0,0,0,0.42)',
+                left: `${col * 12.5}%`,
+                top: `${row * 12.5}%`,
               }}
-              title={meta.title}
             >
-              {renderBadgeGlyph(moveBadge.classification, meta.label)}
+              <div
+                role="img"
+                aria-label={meta.title}
+                className="badge-pop absolute top-[3%] right-[3%] rounded-full flex items-center justify-center text-[10px] sm:text-[11px] font-black leading-none"
+                style={{
+                  width: 'clamp(18px, 28%, 26px)',
+                  height: 'clamp(18px, 28%, 26px)',
+                  backgroundColor: meta.bg,
+                  color: meta.fg,
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.45), 0 0 0 1.5px rgba(255,255,255,0.92)',
+                }}
+                title={meta.title}
+              >
+                {renderBadgeGlyph(moveBadge.classification, meta.label)}
+              </div>
             </div>
           );
         })()}
@@ -870,31 +936,39 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           return (
             <div
               key={`kbadge-${sq}`}
-              role="img"
-              aria-label={title}
-              className="badge-pop absolute z-30 pointer-events-none w-[20px] h-[20px] sm:w-[24px] sm:h-[24px] rounded-full flex items-center justify-center shadow-md"
+              className="absolute z-30 pointer-events-none w-[12.5%] h-[12.5%]"
               style={{
-                right: `calc(${(7 - col) * 12.5}% + 2px)`,
-                top: `calc(${row * 12.5}% + 2px)`,
-                backgroundColor: bg,
-                color: fg,
-                boxShadow: '0 2px 6px rgba(0,0,0,0.48)',
+                left: `${col * 12.5}%`,
+                top: `${row * 12.5}%`,
               }}
-              title={title}
             >
-              {glyph === 'flag' ? (
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
-                  <path d="M5 3v18h2v-7h5l1 2h6V6h-5l-1-2H5z" />
-                </svg>
-              ) : glyph === 'crown' ? (
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
-                  <path d="M3 18h18v2H3v-2zm0-3L2 6l5 4 5-6 5 6 5-4-1 9H3z" />
-                </svg>
-              ) : glyph === 'half' ? (
-                <span aria-hidden="true" className="text-[11px] font-black leading-none">½</span>
-              ) : (
-                <span aria-hidden="true" className="text-[12px] font-black leading-none">#</span>
-              )}
+              <div
+                role="img"
+                aria-label={title}
+                className="badge-pop absolute top-[3%] right-[3%] rounded-full flex items-center justify-center leading-none"
+                style={{
+                  width: 'clamp(18px, 28%, 26px)',
+                  height: 'clamp(18px, 28%, 26px)',
+                  backgroundColor: bg,
+                  color: fg,
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.45), 0 0 0 1.5px rgba(255,255,255,0.92)',
+                }}
+                title={title}
+              >
+                {glyph === 'flag' ? (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="w-[58%] h-[58%] fill-current">
+                    <path d="M5 3v18h2v-7h5l1 2h6V6h-5l-1-2H5z" />
+                  </svg>
+                ) : glyph === 'crown' ? (
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="w-[58%] h-[58%] fill-current">
+                    <path d="M3 18h18v2H3v-2zm0-3L2 6l5 4 5-6 5 6 5-4-1 9H3z" />
+                  </svg>
+                ) : glyph === 'half' ? (
+                  <span aria-hidden="true" className="text-[11px] font-black leading-none">½</span>
+                ) : (
+                  <span aria-hidden="true" className="text-[11px] font-black leading-none">#</span>
+                )}
+              </div>
             </div>
           );
         };

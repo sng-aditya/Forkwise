@@ -12,6 +12,13 @@ import {
   type PhasePerformance,
 } from '../types/chess';
 import { detectOpening } from './openings';
+import {
+  INITIAL_WHITE_CP,
+  computeGameAccuracy,
+  moveAccuracy,
+  winPercent,
+  winPercentMate,
+} from './analysisV2';
 
 const PIECE_VAL: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
@@ -548,6 +555,8 @@ export async function runFullGameAnalysis(
   const blackWinPcts: number[] = [];
   const whiteCpLosses: number[] = [];
   const blackCpLosses: number[] = [];
+  const whiteWinPctsAll: number[] = [winPercent(INITIAL_WHITE_CP)];
+  const moveAccRecords: Array<{ color: 'w' | 'b'; accuracy: number | null }> = [];
 
   const phaseAcc = {
     opening: { w: [] as number[], b: [] as number[], count: 0 },
@@ -592,7 +601,19 @@ export async function runFullGameAnalysis(
     const materialSacrificed =
       i >= 8 && (matAfter < matBefore || isSoundSacrificeOffer(m.fenAfter, m.to, m.color));
 
-    const accuracy = expectedPointsLossToAccuracy(epLoss);
+    const wpBeforeWhite =
+      before.scoreMate !== null
+        ? winPercentMate(before.scoreMate === 0 ? (m.color === 'w' ? -1 : 1) : before.scoreMate)
+        : winPercent(before.scoreCp);
+    const wpAfterWhite =
+      after.scoreMate !== null
+        ? winPercentMate(after.scoreMate === 0 ? (m.color === 'w' ? 1 : -1) : after.scoreMate)
+        : winPercent(after.scoreCp);
+    const wpBeforeMover = m.color === 'w' ? wpBeforeWhite : 100 - wpBeforeWhite;
+    const wpAfterMover = m.color === 'w' ? wpAfterWhite : 100 - wpAfterWhite;
+    const accuracy = moveAccuracy(wpBeforeMover, wpAfterMover);
+    whiteWinPctsAll.push(wpAfterWhite);
+    moveAccRecords.push({ color: m.color, accuracy: moveEvalUnavailable ? null : accuracy });
     const bestMoveSan = uciToSanSingle(m.fenBefore, before.bestMoveUci);
     const isBook = i < opening.bookPlies;
 
@@ -673,8 +694,11 @@ export async function runFullGameAnalysis(
   const avg = (arr: number[]) =>
     arr.length ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null;
 
-  const whiteAccuracy = aggregateLichessAccuracy(whiteAccs, whiteWinPcts) ?? 100;
-  const blackAccuracy = aggregateLichessAccuracy(blackAccs, blackWinPcts) ?? 100;
+  const v2Accuracy = computeGameAccuracy(whiteWinPctsAll, moveAccRecords);
+  const whiteAccuracy =
+    v2Accuracy.white ?? aggregateLichessAccuracy(whiteAccs, whiteWinPcts) ?? 100;
+  const blackAccuracy =
+    v2Accuracy.black ?? aggregateLichessAccuracy(blackAccs, blackWinPcts) ?? 100;
   const whiteAcpl = Math.round(
     whiteCpLosses.length ? whiteCpLosses.reduce((a, b) => a + b, 0) / whiteCpLosses.length : 0
   );

@@ -23,6 +23,7 @@ import {
 import { MASTER_CLASSIC_PUZZLES } from '../data/masterPuzzles';
 import {
   PUZZLE_BANK,
+  type BankPuzzle,
   type PuzzleDifficulty,
 } from '../data/puzzlesBank';
 import { fetchLichessDailyPuzzleResult, type LichessDailyPuzzle } from '../services/lichessApi';
@@ -47,7 +48,18 @@ const BEST_STREAK_KEY = 'forkwise_puzzle_best_streak_v1';
 const DEFAULT_RATING = 1200;
 const DAILY_GOAL = 10;
 
-type SimpleCategory = 'all' | 'mate' | 'tactics' | 'classics';
+type PuzzleThemeFilter =
+  | 'all'
+  | 'mate1'
+  | 'mate2'
+  | 'mate3'
+  | 'fork'
+  | 'pin'
+  | 'skewer'
+  | 'backRank'
+  | 'endgame'
+  | 'tactics'
+  | 'classics';
 
 const DIFFICULTY_OPTIONS: ReadonlyArray<{ id: PuzzleDifficulty; label: string }> = [
   { id: 'all', label: 'All Levels' },
@@ -57,12 +69,114 @@ const DIFFICULTY_OPTIONS: ReadonlyArray<{ id: PuzzleDifficulty; label: string }>
   { id: 'gm', label: 'GM' },
 ];
 
-const CATEGORY_OPTIONS: ReadonlyArray<{ id: SimpleCategory; label: string }> = [
+const CATEGORY_OPTIONS: ReadonlyArray<{ id: PuzzleThemeFilter; label: string }> = [
   { id: 'all', label: 'All' },
-  { id: 'mate', label: 'Mate' },
+  { id: 'mate1', label: 'Mate in 1' },
+  { id: 'mate2', label: 'Mate in 2' },
   { id: 'tactics', label: 'Tactics' },
   { id: 'classics', label: 'Classics' },
 ];
+
+function countFenPieces(fen: string): number {
+  const board = fen.split(' ')[0] ?? '';
+  let count = 0;
+  for (let i = 0; i < board.length; i += 1) {
+    const ch = board[i];
+    if (/[pnbrqkPNBRQK]/.test(ch)) count += 1;
+  }
+  return count;
+}
+
+function getPuzzleThemes(puzzle: BankPuzzle): string[] {
+  const maybeThemes = (puzzle as BankPuzzle & { themes?: string[] }).themes;
+  return Array.isArray(maybeThemes) ? maybeThemes.map((t) => t.toLowerCase()) : [];
+}
+
+function matchesThemeFilter(puzzle: BankPuzzle, filter: PuzzleThemeFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'classics') return false;
+
+  const themes = getPuzzleThemes(puzzle);
+  const text = `${puzzle.label} ${puzzle.hint} ${puzzle.category}`.toLowerCase();
+
+  switch (filter) {
+    case 'mate1':
+      return puzzle.category === 'mate1' || themes.includes('mate1');
+    case 'mate2':
+      return puzzle.category === 'mate2' || themes.includes('mate2');
+    case 'mate3':
+      return (
+        puzzle.category === 'mate3' ||
+        themes.includes('mate3') ||
+        /mate in 3|\bm3\b/.test(text)
+      );
+    case 'fork':
+      return themes.includes('fork') || /\bfork\b|double attack/.test(text);
+    case 'pin':
+      return themes.includes('pin') || /\bpin\b|pinned/.test(text);
+    case 'skewer':
+      return themes.includes('skewer') || /\bskewer\b/.test(text);
+    case 'backRank':
+      return (
+        themes.includes('backrank') ||
+        themes.includes('back_rank') ||
+        themes.includes('back-rank') ||
+        /back[- ]rank|8th rank/.test(text)
+      );
+    case 'endgame':
+      return (
+        themes.includes('endgame') ||
+        /\bendgame\b|cornered|cut off/.test(text) ||
+        countFenPieces(puzzle.fen) <= 10
+      );
+    case 'tactics':
+      return (
+        puzzle.category === 'tactics' ||
+        themes.includes('tactics') ||
+        themes.includes('deflection') ||
+        themes.includes('openingtrap')
+      );
+  }
+}
+
+function toUnifiedBankPuzzle(p: BankPuzzle): UnifiedPuzzle {
+  const turn = p.fen.split(' ')[1] === 'b' ? 'b' : 'w';
+  const themes = getPuzzleThemes(p);
+  const text = `${p.label} ${p.hint} ${p.category}`.toLowerCase();
+  const themeLabel =
+    p.category === 'mate1'
+      ? 'Mate in 1'
+      : p.category === 'mate2'
+        ? 'Mate in 2'
+        : p.category === 'mate3'
+          ? 'Mate in 3'
+          : themes.includes('pin') || /\bpin\b|pinned/.test(text)
+            ? 'Pin'
+            : themes.includes('fork') || /\bfork\b|double attack/.test(text)
+              ? 'Fork'
+              : themes.includes('skewer') || /\bskewer\b/.test(text)
+                ? 'Skewer'
+                : themes.includes('backrank') ||
+                    themes.includes('back_rank') ||
+                    themes.includes('back-rank') ||
+                    /back[- ]rank|8th rank/.test(text)
+                  ? 'Back Rank'
+                  : themes.includes('endgame') ||
+                      /\bendgame\b|cornered|cut off/.test(text) ||
+                      countFenPieces(p.fen) <= 10
+                    ? 'Endgame'
+                    : 'Tactics';
+  return {
+    id: p.id,
+    label: p.label,
+    playerColor: turn,
+    fenStart: p.fen,
+    solutionUci: p.solutionUci,
+    rating: p.rating,
+    themeTag: themeLabel,
+    hint: p.hint,
+  };
+}
 
 function getTodayKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -368,12 +482,10 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     setDueMistakes(getDueMistakeCards());
   }, []);
 
-  const [source, setSource] = useState<'puzzles' | 'mistakes'>(
-    dueMistakes.length > 0 || gamePuzzles.length > 0 ? 'mistakes' : 'puzzles'
-  );
+  const [source, setSource] = useState<'puzzles' | 'mistakes'>('puzzles');
   const [dailyMode, setDailyMode] = useState(false);
   const [difficulty, setDifficulty] = useState<PuzzleDifficulty>('all');
-  const [category, setCategory] = useState<SimpleCategory>('all');
+  const [category, setCategory] = useState<PuzzleThemeFilter>('all');
   const [dailyPuzzle, setDailyPuzzle] = useState<LichessDailyPuzzle | null>(null);
   const [loadingDaily, setLoadingDaily] = useState(false);
   const [dailyError, setDailyError] = useState<string | null>(null);
@@ -411,7 +523,30 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const [activeStripPly, setActiveStripPly] = useState<number>(-1);
   const replyTimerRef = useRef<number | null>(null);
   const promoteTimerRef = useRef<number | null>(null);
+  const activePuzzleIdRef = useRef<string | null>(null);
   const hasInteractedRef = useRef(false);
+  const chipRailRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollChipsRight, setCanScrollChipsRight] = useState(false);
+
+  const updateChipScrollAffordance = useCallback(() => {
+    const el = chipRailRef.current;
+    if (!el) {
+      setCanScrollChipsRight(false);
+      return;
+    }
+    setCanScrollChipsRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    if (source !== 'puzzles') return;
+    updateChipScrollAffordance();
+    window.addEventListener('resize', updateChipScrollAffordance);
+    return () => window.removeEventListener('resize', updateChipScrollAffordance);
+  }, [source, updateChipScrollAffordance]);
+
+  const handleScrollChipsRight = useCallback(() => {
+    chipRailRef.current?.scrollBy({ left: 180, behavior: 'smooth' });
+  }, []);
   const preWrongSnapshotRef = useRef<{
     fen: string;
     lastMove: { from: string; to: string } | null;
@@ -460,40 +595,49 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     [solvedIds]
   );
 
-  const filteredBank = useMemo(() => {
+  const { filteredBank, filterFallbackNote } = useMemo(() => {
+    const unsolvedBank = PUZZLE_BANK.filter((p) => !solvedIds.has(p.id));
+
     if (category === 'classics') {
-      return classicBank;
+      return { filteredBank: classicBank, filterFallbackNote: null };
     }
-    return PUZZLE_BANK.filter((p) => {
-      if (solvedIds.has(p.id)) return false;
-      const okDiff = difficulty === 'all' || p.difficulty === difficulty;
-      const okCat =
-        category === 'all' ||
-        (category === 'mate'
-          ? p.category === 'mate1' || p.category === 'mate2' || p.category === 'mate3'
-          : p.category === category);
-      return okDiff && okCat;
-    }).map<UnifiedPuzzle>((p) => {
-      const turn = p.fen.split(' ')[1] === 'b' ? 'b' : 'w';
-      const themeLabel =
-        p.category === 'mate1'
-          ? 'Mate in 1'
-          : p.category === 'mate2'
-            ? 'Mate in 2'
-            : p.category === 'mate3'
-              ? 'Mate in 3'
-              : 'Tactics';
+
+    const matchesDiff = (p: BankPuzzle) => difficulty === 'all' || p.difficulty === difficulty;
+    const unsolvedMatches = unsolvedBank.filter(
+      (p) => matchesDiff(p) && matchesThemeFilter(p, category)
+    );
+    if (unsolvedMatches.length > 0) {
       return {
-        id: p.id,
-        label: p.label,
-        playerColor: turn,
-        fenStart: p.fen,
-        solutionUci: p.solutionUci,
-        rating: p.rating,
-        themeTag: themeLabel,
-        hint: p.hint,
+        filteredBank: unsolvedMatches.map(toUnifiedBankPuzzle),
+        filterFallbackNote: null,
       };
-    });
+    }
+
+    // Endless practice: when all puzzles in the chosen category are solved,
+    // replay that same category cleanly instead of showing a dead-end error.
+    const allInCategory = PUZZLE_BANK.filter(
+      (p) => matchesDiff(p) && matchesThemeFilter(p, category)
+    );
+    if (allInCategory.length > 0) {
+      return {
+        filteredBank: allInCategory.map(toUnifiedBankPuzzle),
+        filterFallbackNote: null,
+      };
+    }
+
+    const categoryAnyDiff = PUZZLE_BANK.filter((p) => matchesThemeFilter(p, category));
+    if (categoryAnyDiff.length > 0) {
+      return {
+        filteredBank: categoryAnyDiff.map(toUnifiedBankPuzzle),
+        filterFallbackNote: null,
+      };
+    }
+
+    const allFallback = [...PUZZLE_BANK.map(toUnifiedBankPuzzle), ...classicBank];
+    return {
+      filteredBank: allFallback,
+      filterFallbackNote: null,
+    };
   }, [difficulty, category, solvedIds, classicBank]);
 
   useEffect(() => {
@@ -590,8 +734,9 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
     };
   }, [source, dailyMode, dailyPuzzle, filteredBank, dueMistakes, gamePuzzles, index]);
 
-  // Reset displayed board whenever the active puzzle changes
+  // Reset displayed board whenever the active puzzle changes (never on displayFen/moveStrip updates)
   const activePuzzleId = current?.id ?? null;
+  activePuzzleIdRef.current = activePuzzleId;
   useEffect(() => {
     clearReplyTimer();
     if (!current) return;
@@ -758,8 +903,9 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   }, [current, handleNext, handleRetry, status]);
 
   const handleMove = (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n'): boolean => {
-    if (!current || status !== 'playing') return false;
+    if (!current || status !== 'playing' || replyTimerRef.current !== null) return false;
     hasInteractedRef.current = true;
+    const puzzleId = current.id;
     const chess = new Chess(displayFen);
     const moveNumber = chess.moveNumber();
     const moveColor = chess.turn();
@@ -790,12 +936,13 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         };
         setLastAttempt({ san: m.san, to: m.to });
         setStatus('wrong');
-        setMoveStrip((prev) => {
-          const base = prev.filter((e) => e.kind !== 'wrong');
-          const nextPly = base.length;
-          setActiveStripPly(nextPly);
-          return [...base, { ply: nextPly, moveNumber, color: moveColor, san: m.san, kind: 'wrong' }];
-        });
+        const nextBase = moveStrip.filter((e) => e.kind !== 'wrong');
+        const nextPly = nextBase.length;
+        setActiveStripPly(nextPly);
+        setMoveStrip([
+          ...nextBase,
+          { ply: nextPly, moveNumber, color: moveColor, san: m.san, kind: 'wrong' },
+        ]);
 
         if (!hadWrongAttempt) {
           setHadWrongAttempt(true);
@@ -818,12 +965,13 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       }
 
       playMoveAudio(m, chess);
-      setMoveStrip((prev) => {
-        const base = prev.filter((e) => e.kind !== 'wrong');
-        const nextPly = base.length;
-        setActiveStripPly(nextPly);
-        return [...base, { ply: nextPly, moveNumber, color: moveColor, san: m.san, kind: 'player' }];
-      });
+      const playerBase = moveStrip.filter((e) => e.kind !== 'wrong');
+      const playerPly = playerBase.length;
+      setActiveStripPly(playerPly);
+      setMoveStrip([
+        ...playerBase,
+        { ply: playerPly, moveNumber, color: moveColor, san: m.san, kind: 'player' },
+      ]);
 
       if (chess.isCheckmate() || stepIdx + 1 >= current.solutionUci.length) {
         if (!chess.isCheckmate()) {
@@ -872,9 +1020,18 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
       }
 
       const oppUci = current.solutionUci[stepIdx + 1];
+      if (!oppUci || oppUci.length < 4) {
+        setStatus('correct');
+        return true;
+      }
+
+      const replyFromFen = chess.fen();
+      const replyPly = playerPly + 1;
       replyTimerRef.current = window.setTimeout(() => {
+        replyTimerRef.current = null;
+        if (activePuzzleIdRef.current !== puzzleId) return;
         try {
-          const replyChess = new Chess(chess.fen());
+          const replyChess = new Chess(replyFromFen);
           const replyMoveNum = replyChess.moveNumber();
           const replyColor = replyChess.turn();
           const replyMove = replyChess.move({
@@ -882,20 +1039,20 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             to: oppUci.slice(2, 4),
             promotion: oppUci.length > 4 ? (oppUci[4] as 'q' | 'r' | 'b' | 'n') : undefined,
           });
-          if (replyMove) {
-            setDisplayFen(replyChess.fen());
-            setLastMove({ from: replyMove.from, to: replyMove.to });
-            playMoveAudio(replyMove, replyChess);
-            setMoveStrip((prev) => {
-              const nextPly = prev.length;
-              setActiveStripPly(nextPly);
-              return [
-                ...prev,
-                { ply: nextPly, moveNumber: replyMoveNum, color: replyColor, san: replyMove.san, kind: 'opponent' },
-              ];
-            });
-            setStepIdx((s) => s + 2);
+          if (!replyMove) {
+            setStatus('wrong');
+            setLastAttempt({ san: '?', to: oppUci.slice(2, 4) });
+            return;
           }
+          setDisplayFen(replyChess.fen());
+          setLastMove({ from: replyMove.from, to: replyMove.to });
+          playMoveAudio(replyMove, replyChess);
+          setActiveStripPly(replyPly);
+          setMoveStrip((prev) => [
+            ...prev,
+            { ply: replyPly, moveNumber: replyMoveNum, color: replyColor, san: replyMove.san, kind: 'opponent' },
+          ]);
+          setStepIdx((s) => s + 2);
         } catch {
           setStatus('wrong');
           setLastAttempt({ san: '?', to: oppUci.slice(2, 4) });
@@ -941,7 +1098,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
   const streakBadge = getStreakBadge(sessionStreak);
 
   return (
-    <div className="max-w-[1140px] mx-auto px-3 py-2 sm:px-5 sm:py-3 flex flex-col gap-2.5 sm:gap-3">
+    <div className="max-w-[1200px] mx-auto px-3 py-2 sm:px-5 sm:py-3 flex flex-col gap-2.5 sm:gap-3">
       <h1 className="sr-only">{title}</h1>
       {/* Clean Unclipped Two-Row Top Header */}
       <div className="flex flex-col gap-2">
@@ -1076,7 +1233,7 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
               }}
             />
           </div>
-          {streakBadge ? (
+          {streakBadge && (
             <span
               className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border leading-none whitespace-nowrap"
               style={{
@@ -1087,16 +1244,170 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             >
               {streakBadge}
             </span>
-          ) : (
-            <span
-              className="shrink-0 text-[11px] font-mono tabular-nums whitespace-nowrap"
-              style={{ color: 'var(--subtle)' }}
-              title="Total puzzles solved"
-            >
-              {solvedIds.size} solved
-            </span>
           )}
         </div>
+
+        {/* Row 3: Sleek single-row category bar on wide desktop, snap-scroll on mobile/narrow */}
+        {source === 'puzzles' && (
+          <div
+            className="w-full flex flex-col lg:flex-row lg:items-center gap-1.5 rounded-xl border px-2 py-1.5 min-w-0 shadow-sm"
+            style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
+          >
+            <div className="relative flex-1 min-w-0">
+              <div
+                ref={chipRailRef}
+                onScroll={updateChipScrollAffordance}
+                className="flex items-center gap-1 overflow-x-auto xl:overflow-visible flex-nowrap snap-x snap-mandatory lg:snap-none fw-no-scrollbar pr-8 xl:pr-0 pb-0.5 lg:pb-0"
+                role="group"
+                aria-label="Puzzle category"
+              >
+                {CATEGORY_OPTIONS.slice(0, 1).map((opt) => {
+                  const active = !dailyMode && category === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setDailyMode(false);
+                        setCategory(opt.id);
+                        setIndex(0);
+                      }}
+                      className="fw-compact-btn shrink-0 snap-start whitespace-nowrap min-h-[30px] px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition-all flex items-center gap-1.5 hover:brightness-105"
+                      style={{
+                        background: active ? 'var(--accent)' : 'var(--surface-inset)',
+                        borderColor: active ? 'var(--accent)' : 'var(--line)',
+                        color: active ? 'var(--on-accent)' : 'var(--text)',
+                        boxShadow: active ? '0 1px 6px rgba(16, 185, 129, 0.28)' : 'none',
+                      }}
+                    >
+                      <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  aria-pressed={dailyMode}
+                  onClick={() => setDailyMode(true)}
+                  className="fw-compact-btn shrink-0 snap-start whitespace-nowrap min-h-[30px] px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition-all flex items-center gap-1.5 hover:brightness-105"
+                  style={{
+                    background: dailyMode ? 'var(--accent)' : 'var(--surface-inset)',
+                    borderColor: dailyMode ? 'var(--accent)' : 'var(--line)',
+                    color: dailyMode ? 'var(--on-accent)' : 'var(--text)',
+                    boxShadow: dailyMode ? '0 1px 6px rgba(16, 185, 129, 0.28)' : 'none',
+                  }}
+                >
+                  <Calendar className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  Daily
+                </button>
+                {CATEGORY_OPTIONS.slice(1).map((opt) => {
+                  const active = !dailyMode && category === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setDailyMode(false);
+                        setCategory(opt.id);
+                        setIndex(0);
+                      }}
+                      className="fw-compact-btn shrink-0 snap-start whitespace-nowrap min-h-[30px] px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition-all flex items-center gap-1.5 hover:brightness-105"
+                      style={{
+                        background: active ? 'var(--accent)' : 'var(--surface-inset)',
+                        borderColor: active ? 'var(--accent)' : 'var(--line)',
+                        color: active ? 'var(--on-accent)' : 'var(--text)',
+                        boxShadow: active ? '0 1px 6px rgba(16, 185, 129, 0.28)' : 'none',
+                      }}
+                    >
+                      {(opt.id === 'mate1' || opt.id === 'mate2' || opt.id === 'mate3') && (
+                        <Zap className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      )}
+                      {opt.id === 'tactics' && <Target className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                      {opt.id === 'classics' && <Crown className="w-3 h-3 shrink-0" aria-hidden="true" />}
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {canScrollChipsRight && (
+                <div
+                  className="xl:hidden pointer-events-none absolute right-0 top-0 bottom-0 flex items-center pl-6 pr-0.5"
+                  style={{
+                    background: 'linear-gradient(to left, var(--surface) 55%, transparent)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={handleScrollChipsRight}
+                    aria-label="Scroll puzzle categories right"
+                    className="pointer-events-auto w-6 h-6 rounded-full border flex items-center justify-center cursor-pointer shadow-sm"
+                    style={{
+                      background: 'var(--surface-raised, var(--surface-inset))',
+                      borderColor: 'var(--line)',
+                      color: 'var(--text)',
+                    }}
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between lg:justify-end gap-1.5 shrink-0 lg:pl-2 lg:border-l" style={{ borderColor: 'var(--line)' }}>
+              <select
+                aria-label="Puzzle difficulty"
+                value={difficulty}
+                onChange={(e) => {
+                  const nextDiff = e.target.value as PuzzleDifficulty;
+                  setDailyMode(false);
+                  if (category === 'classics') setCategory('all');
+                  setDifficulty(nextDiff);
+                  setIndex(0);
+                }}
+                className="fw-compact-btn min-h-[30px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer focus:outline-none"
+                style={{
+                  background: 'var(--surface-inset)',
+                  borderColor: 'var(--line)',
+                  color: 'var(--text)',
+                }}
+              >
+                {DIFFICULTY_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <span
+                className="min-h-[28px] inline-flex items-center px-2 rounded-md border text-[11px] font-mono font-semibold tabular-nums whitespace-nowrap"
+                style={{
+                  background: 'var(--surface-inset)',
+                  borderColor: 'var(--line)',
+                  color: 'var(--muted)',
+                }}
+              >
+                {dailyMode ? 'Daily' : `${filteredBank.length} left`}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {source === 'puzzles' && !dailyMode && filterFallbackNote && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="text-[11px] font-medium px-3 py-1 rounded-lg border flex items-center gap-1.5"
+            style={{
+              background: 'var(--surface-inset)',
+              borderColor: 'var(--line)',
+              color: 'var(--muted)',
+            }}
+          >
+            <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+            <span>{filterFallbackNote}</span>
+          </div>
+        )}
       </div>
 
       {/* Loading state for Daily Puzzle */}
@@ -1251,12 +1562,15 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
         </div>
       )}
 
-      {/* Main Board-First Workspace: Mobile = Board → Action Panel → Filters; Desktop = 2-Col */}
+      {/* Main Board-First Workspace: Mobile = Board → Action Panel; Desktop = 2-Col */}
       {current && (
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(420px,560px)_minmax(320px,380px)] gap-3 lg:gap-x-6 lg:gap-y-3 items-start justify-center">
-          {/* 1. Crisp Board (left col row 1 on desktop, top on mobile) */}
-          <div className="order-1 lg:col-start-1 lg:row-start-1 w-full max-w-[560px] mx-auto shrink-0">
-            <div className="w-full aspect-square shrink-0 rounded-lg overflow-hidden">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(480px,620px)_minmax(320px,380px)] gap-3 lg:gap-x-6 lg:gap-y-3 items-start justify-center">
+          {/* 1. Crisp Board (left col on desktop, top on mobile) */}
+          <div className="order-1 lg:col-start-1 lg:row-start-1 w-full max-w-[620px] mx-auto lg:mx-0 shrink-0">
+            <div
+              className="w-full aspect-square shrink-0 rounded-xl overflow-hidden border shadow-sm"
+              style={{ borderColor: 'var(--line)' }}
+            >
               <ChessBoard
                 fen={displayFen}
                 orientation={current.playerColor}
@@ -1273,9 +1587,9 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             </div>
           </div>
 
-          {/* 2. Action Panel (right col spanning on desktop, immediately below board on mobile) */}
+          {/* 2. Action Panel (right col on desktop, immediately below board on mobile) */}
           <div
-            className="order-2 lg:col-start-2 lg:row-start-1 lg:row-span-2 w-full min-w-0 border rounded-2xl overflow-hidden flex flex-col"
+            className="order-2 lg:col-start-2 lg:row-start-1 w-full min-w-0 border rounded-2xl overflow-hidden flex flex-col"
             style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
           >
             {/* Prominent Turn Banner */}
@@ -1533,9 +1847,9 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
                         onClick={handleTryAgain}
                         className="min-h-[40px] px-2 py-2 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                         style={{
-                          background: 'var(--surface)',
-                          borderColor: 'var(--line)',
-                          color: 'var(--text)',
+                          background: 'var(--accent-soft)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
                         }}
                       >
                         <RotateCcw className="w-3.5 h-3.5 shrink-0" />
@@ -1706,90 +2020,6 @@ export const TrainingScreen: React.FC<TrainingScreenProps> = ({
             </div>
           </div>
 
-          {/* 3. Simplified Filters (AFTER action panel on mobile; cleanly below board on desktop) */}
-          {source === 'puzzles' && (
-            <div
-              className="order-3 lg:col-start-1 lg:row-start-2 w-full max-w-[560px] mx-auto rounded-xl border p-2.5 sm:p-3 flex flex-col gap-2"
-              style={{ background: 'var(--surface)', borderColor: 'var(--line)' }}
-            >
-              {/* One compact row of 5 simple categories */}
-              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Puzzle category">
-                {CATEGORY_OPTIONS.map((opt) => {
-                  const active = !dailyMode && category === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        setDailyMode(false);
-                        setCategory(opt.id);
-                        setIndex(0);
-                      }}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
-                      style={{
-                        minHeight: 34,
-                        background: active ? 'var(--accent)' : 'var(--surface-inset)',
-                        borderColor: active ? 'var(--accent)' : 'var(--line)',
-                        color: active ? 'var(--on-accent)' : 'var(--text)',
-                      }}
-                    >
-                      {opt.id === 'all' && <Sparkles className="w-3 h-3" aria-hidden="true" />}
-                      {opt.id === 'mate' && <Zap className="w-3 h-3" aria-hidden="true" />}
-                      {opt.id === 'tactics' && <Target className="w-3 h-3" aria-hidden="true" />}
-                      {opt.id === 'classics' && <Crown className="w-3 h-3" aria-hidden="true" />}
-                      {opt.label}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  aria-pressed={dailyMode}
-                  onClick={() => setDailyMode(true)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors flex items-center gap-1"
-                  style={{
-                    minHeight: 34,
-                    background: dailyMode ? 'var(--accent)' : 'var(--surface-inset)',
-                    borderColor: dailyMode ? 'var(--accent)' : 'var(--line)',
-                    color: dailyMode ? 'var(--on-accent)' : 'var(--text)',
-                  }}
-                >
-                  <Calendar className="w-3 h-3" aria-hidden="true" />
-                  Daily
-                </button>
-              </div>
-
-              {/* Single clean Difficulty dropdown + remaining count */}
-              <div className="flex items-center justify-between gap-2">
-                <select
-                  aria-label="Puzzle difficulty"
-                  value={difficulty}
-                  onChange={(e) => {
-                    const nextDiff = e.target.value as PuzzleDifficulty;
-                    setDailyMode(false);
-                    if (category === 'classics') setCategory('all');
-                    setDifficulty(nextDiff);
-                    setIndex(0);
-                  }}
-                  className="h-9 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer focus:outline-none"
-                  style={{
-                    background: 'var(--surface-inset)',
-                    borderColor: 'var(--line)',
-                    color: 'var(--text)',
-                  }}
-                >
-                  {DIFFICULTY_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--subtle)' }}>
-                  {dailyMode ? 'Today’s puzzle' : `${filteredBank.length} left`}
-                </span>
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>
