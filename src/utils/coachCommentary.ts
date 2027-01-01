@@ -306,20 +306,27 @@ const JUDGEMENT_OPENERS_USER: Record<JudgedKey, readonly string[]> = {
     'Easy to miss over the board, though {san} shifts things sharply.',
     'Tough moment with {san} — it lets a big chance slip, so it is a great spot to pause and learn.',
     '{san} swings the evaluation quite a bit — let us check a steadier idea together.',
+    'Positions like this punish small oversights, and {san} gives them real momentum.',
+    'You were playing with intent, but {san} leaves a tactical gap they can seize.',
   ],
   miss: [
     'Oh, so close — you missed a golden opportunity with {san}.',
     'A strong chance was sitting right there, though {san} walks past it.',
+    'You had the initiative within reach, but {san} lets them off the hook.',
   ],
   mistake: [
     '{san} lets a real slice of advantage slip, though your game is far from over.',
     'A small stumble with {san} — worth comparing your alternatives here.',
     '{san} is a bit less accurate in a delicate spot.',
+    'Solid instincts, though {san} gives your opponent a little more breathing room than needed.',
+    '{san} eases the pressure slightly — a sharper reply kept them on the back foot.',
   ],
   inaccuracy: [
     '{san} is completely playable, just a touch imprecise.',
     'Not a bad idea with {san}, though a slightly tidier move was there.',
     'A gentle nudge here — {san} leaves a little extra on the table.',
+    'Nothing alarming about {san}, just a subtle chance to squeeze out a bit more.',
+    '{san} keeps things steady, while another option tightens your grip on the position.',
   ],
   brilliant: [
     'What a find — {san} is brilliant!',

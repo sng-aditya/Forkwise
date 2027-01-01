@@ -46,9 +46,12 @@ export const DEFAULT_VOICE_GENDER: VoiceGender = 'female';
 
 const PREFERRED_FEMALE_VOICE_NAMES: readonly string[] = [
   'Microsoft Aria Online (Natural)',
+  'Microsoft Ava Online (Natural)',
+  'Microsoft Emma Online (Natural)',
   'Microsoft Jenny Online (Natural)',
   'Microsoft Libby Online (Natural)',
   'Microsoft Sonia Online (Natural)',
+  'Microsoft Neerja Online (Natural)',
   'Google UK English Female',
   'Samantha',
   'Karen',
@@ -60,17 +63,24 @@ const PREFERRED_FEMALE_VOICE_NAMES: readonly string[] = [
 ];
 
 const PREFERRED_MALE_VOICE_NAMES: readonly string[] = [
+  'Microsoft Andrew Online (Natural)',
+  'Microsoft Brian Online (Natural)',
   'Microsoft Guy Online (Natural)',
   'Microsoft Ryan Online (Natural)',
   'Microsoft Davis Online (Natural)',
-  'Microsoft Brian Online (Natural)',
+  'Microsoft Christopher Online (Natural)',
+  'Microsoft Eric Online (Natural)',
+  'Microsoft Steffan Online (Natural)',
+  'Microsoft Prabhat Online (Natural)',
   'Google UK English Male',
   'Daniel',
   'Alex',
   'Oliver',
   'Arthur',
+  'George',
   'David',
   'Mark',
+  'Ravi',
 ];
 
 const PREFERRED_VOICE_NAMES: readonly string[] = [
@@ -124,6 +134,13 @@ const MALE_NAME_HINTS: readonly string[] = [
   'tom',
   'aaron',
   'fred',
+  'william',
+  'liam',
+  'connor',
+  'nathan',
+  'sean',
+  'ravi',
+  'prabhat',
   'male',
   'man',
 ];
@@ -486,7 +503,12 @@ export function createCoachVoice(initialOptions: CoachVoiceOptions = {}): CoachV
         utterance.lang = 'en-US';
       }
       utterance.rate = speed;
-      utterance.pitch = pitch;
+      utterance.pitch =
+        options?.userInitiated || pitch === DEFAULT_VOICE_PITCH
+          ? gender === 'male'
+            ? 0.92
+            : 1.01
+          : pitch;
       synth.speak(utterance);
       return true;
     } catch {

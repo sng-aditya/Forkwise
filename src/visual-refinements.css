@@ -512,7 +512,7 @@ body,
 
 @media (max-width: 639px) {
   .fw-app .fw-board-stage > div:first-child > .fw-board-stack {
-    padding-right: 0;
+    padding-right: 22px;
   }
   .fw-app .fw-play-setup {
     padding: 16px;

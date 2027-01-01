@@ -11,6 +11,8 @@ export interface PositionEvalResult {
   principalVariation: string[];
   depth: number;
   timeMs: number;
+  source?: 'cloud' | 'device';
+  nodes?: number;
 }
 
 const MAX_CACHE_ENTRIES = 400;
@@ -443,8 +445,11 @@ export class StockfishEngine {
     const startSeq = this.requestSeq;
     const depth = config.depth ?? 12;
     const movetimeMs = config.movetimeMs ?? 0;
+    const nodes = config.nodes && config.nodes > 0 ? Math.round(config.nodes) : 0;
+    const hashMb = Math.max(16, Math.min(256, Math.round(config.hashMb ?? 32)));
+    const useCloudEval = config.useCloudEval !== false;
     const version = config.engineVersion ?? 'Stockfish 19 NNUE Lite WASM';
-    const cacheKey = `${fen}|${version}|${depth}|${movetimeMs}`;
+    const cacheKey = `${fen}|${version}|${depth}|${movetimeMs}|${nodes}|${useCloudEval ? 'c' : 'l'}`;
 
     const cached = this.evalCache.get(cacheKey);
     if (cached) return cached;
@@ -462,6 +467,7 @@ export class StockfishEngine {
         principalVariation: [],
         depth: 0,
         timeMs: 0,
+        source: 'device',
       };
     }
     if (chess.isDraw()) {
@@ -473,15 +479,18 @@ export class StockfishEngine {
         principalVariation: [],
         depth: 0,
         timeMs: 0,
+        source: 'device',
       };
     }
 
-    // Try free Lichess Cloud Eval (depth 40-75 NNUE) with real AbortController timeout
-    const cloud = await this.fetchCloudEvalWithAbort(fen, CLOUD_EVAL_TIMEOUT_MS);
+    // Try free Lichess Cloud Eval (depth 40-75 NNUE) when Cloud Assist is enabled
+    const cloud = useCloudEval
+      ? await this.fetchCloudEvalWithAbort(fen, CLOUD_EVAL_TIMEOUT_MS)
+      : null;
     if (startSeq !== this.requestSeq) {
       throw new Error('Engine search cancelled.');
     }
-    if (cloud && cloud.pvs?.length > 0 && cloud.depth >= depth) {
+    if (cloud && cloud.pvs?.length > 0 && (nodes > 0 || cloud.depth >= depth)) {
       const pv0 = cloud.pvs[0];
       const pv1 = cloud.pvs[1];
       const pvMoves0 = pv0.moves ? pv0.moves.trim().split(/\s+/) : [];
@@ -508,6 +517,7 @@ export class StockfishEngine {
         principalVariation: pvMoves0.slice(0, 6),
         depth: cloud.depth,
         timeMs: 0,
+        source: 'cloud',
       };
       if (this.evalCache.size >= MAX_CACHE_ENTRIES) {
         const oldestKey = this.evalCache.keys().next().value;
@@ -545,9 +555,11 @@ export class StockfishEngine {
       };
 
       const effectiveTimeoutMs =
-        movetimeMs > 0
-          ? Math.min(EVAL_ONCE_TIMEOUT_MS, movetimeMs + 3000)
-          : EVAL_ONCE_TIMEOUT_MS;
+        nodes > 0
+          ? Math.max(EVAL_ONCE_TIMEOUT_MS, Math.min(35000, Math.round(nodes / 25)))
+          : movetimeMs > 0
+            ? Math.min(EVAL_ONCE_TIMEOUT_MS, movetimeMs + 3000)
+            : EVAL_ONCE_TIMEOUT_MS;
 
       const timeoutId = setTimeout(() => {
         if (mySeq === this.requestSeq) {
@@ -562,6 +574,8 @@ export class StockfishEngine {
           principalVariation: bestPvLine,
           depth: reachedDepth,
           timeMs: Math.round(performance.now() - startedAt),
+          source: 'device',
+          nodes: nodes > 0 ? nodes : undefined,
         });
       }, effectiveTimeoutMs);
 
@@ -575,6 +589,8 @@ export class StockfishEngine {
             principalVariation: bestPvLine,
             depth: reachedDepth,
             timeMs: Math.round(performance.now() - startedAt),
+            source: 'device',
+            nodes: nodes > 0 ? nodes : undefined,
           });
           return;
         }
@@ -621,6 +637,8 @@ export class StockfishEngine {
             principalVariation: bestPvLine,
             depth: reachedDepth,
             timeMs: Math.round(performance.now() - startedAt),
+            source: 'device',
+            nodes: nodes > 0 ? nodes : undefined,
           };
           if (this.evalCache.size >= MAX_CACHE_ENTRIES) {
             const oldestKey = this.evalCache.keys().next().value;
@@ -634,11 +652,14 @@ export class StockfishEngine {
       this.listeners.add(handler);
       this.isBusy = true;
 
+      this.send(`setoption name Hash value ${hashMb}`);
       this.send('setoption name UCI_LimitStrength value false');
       this.send('setoption name Skill Level value 20');
       this.send('setoption name MultiPV value 2');
       this.send(`position fen ${fen}`);
-      if (movetimeMs > 0) {
+      if (nodes > 0) {
+        this.send(`go nodes ${nodes}`);
+      } else if (movetimeMs > 0) {
         this.send(`go movetime ${movetimeMs}`);
       } else {
         this.send(`go depth ${depth}`);

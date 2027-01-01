@@ -70,6 +70,9 @@ export interface EngineConfig {
   multiPv: number;
   hashMb: number;
   threads: number;
+  nodes?: number;
+  useCloudEval?: boolean;
+  reviewPreset?: 'quick' | 'standard' | 'deep';
 }
 
 export interface ClassificationRulesConfig {
@@ -164,6 +167,7 @@ export interface AnalyzedMove {
   tacticalReason: string;
   engineDepth: number;
   engineTimeMs: number;
+  evalSource?: 'cloud' | 'device';
   openingStatus: string | null;
   engineConfigVersion: string;
 }

@@ -7,9 +7,9 @@ import {
   BookOpen,
   CheckCircle2,
   Download,
-  FileBarChart,
   Loader2,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Upload,
   Volume2,
@@ -23,6 +23,14 @@ import type {
   GameAnalysisSummary,
   MoveClassification,
 } from '../types/chess';
+import {
+  AnalysisSettingsModal,
+  REVIEW_PRESETS,
+  loadReviewSettings,
+  saveReviewSettings,
+  toReviewEngineConfig,
+  type ReviewAnalysisSettings,
+} from './AnalysisSettingsModal';
 import { EvalGraph } from './EvalGraph';
 import { extractCoachFacts } from '../utils/coachFacts';
 import { buildCoachCommentary, buildCoachSummary } from '../utils/coachCommentary';
@@ -50,12 +58,14 @@ interface GameReviewPanelProps {
   result?: string;
   pgn: string;
   fen: string;
-  onRunFullReview: () => void;
+  onRunFullReview: (overrideConfig?: EngineConfig) => void;
   onSelectPly: (ply: number) => void;
   onImportPgnOrFen: (text: string) => boolean;
   onToggleEnginePaused: () => void;
   onSaveGame: () => void;
   onOpenReport: () => void;
+  isVariation?: boolean;
+  onReturnToMainline?: () => void;
   onFlipBoard?: () => void;
   onApplyEngineMove?: (uciMove: string) => void;
   onRetryMistake?: (puzzleId?: string) => void;
@@ -258,7 +268,8 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
   onSelectPly,
   onImportPgnOrFen,
   onSaveGame,
-  onOpenReport,
+  isVariation = false,
+  onReturnToMainline,
   onFlipBoard,
   onRetryMistake,
   onShowBestLine,
@@ -270,6 +281,10 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [showAnalysisSettings, setShowAnalysisSettings] = useState(false);
+  const [reviewSettings, setReviewSettings] = useState<ReviewAnalysisSettings>(() =>
+    loadReviewSettings()
+  );
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [voiceSpeed, setVoiceSpeed] = useState<number>(DEFAULT_VOICE_SPEED);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -516,7 +531,25 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
 
   const handleGenderChange = (gender: VoiceGender) => {
     setVoiceGender(gender);
-    coachVoiceRef.current?.setGender(gender);
+    const voice = coachVoiceRef.current;
+    if (!voice) return;
+    voice.stop();
+    voice.setGender(gender);
+    if (!voiceMuted) {
+      const text =
+        sageCommentary?.text ||
+        (sageSummary ? `${sageSummary.intro} ${sageSummary.body}` : '');
+      if (text) {
+        const spoken = toSpokenChessText(text);
+        voice.activate();
+        voice.setSpeed(voiceSpeed);
+        if (voice.speak(spoken, { userInitiated: true })) {
+          lastSpokenKeyRef.current = sageCommentary
+            ? `ply:${sageCommentary.ply}:${sageCommentary.text}`
+            : `summary:${text}`;
+        }
+      }
+    }
   };
 
   const handleShowBestLine = () => {
@@ -628,18 +661,34 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
               </button>
             )}
             {totalPlies > 0 && !isAnalyzingGame && summary && (
-              <button
-                type="button"
-                onClick={onRunFullReview}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
-                style={{
-                  backgroundColor: 'var(--accent)',
-                  color: 'var(--on-accent)',
-                }}
-              >
-                <Activity className="w-3.5 h-3.5" aria-hidden="true" />
-                Re-run Review
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowAnalysisSettings(true)}
+                  aria-label="Analysis settings"
+                  title="Analysis settings (nodes, Hash, Cloud Assist)"
+                  className="p-1.5 rounded-lg flex items-center justify-center cursor-pointer transition"
+                  style={{
+                    backgroundColor: 'var(--surface-raised)',
+                    color: 'var(--text)',
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRunFullReview(toReviewEngineConfig(engineConfig, reviewSettings))}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--on-accent)',
+                  }}
+                >
+                  <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                  Re-run Review
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -654,22 +703,41 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
             }}
           >
             <p className="text-xs leading-relaxed m-0" style={{ color: 'var(--muted)' }}>
-              <strong style={{ color: 'var(--text)' }}>{totalPlies} plies loaded.</strong> Run
-              move-by-move Stockfish review for accuracy, blunder/mistake badges, and Sage&apos;s
-              explanations.
+              <strong style={{ color: 'var(--text)' }}>{totalPlies} plies loaded.</strong>{' '}
+              Horizon:{' '}
+              <span className="font-mono font-semibold" style={{ color: 'var(--text)' }}>
+                {REVIEW_PRESETS[reviewSettings.preset].shortNodes} nodes
+              </span>{' '}
+              · {reviewSettings.useCloudEval ? 'Cloud Assist' : 'This Device'}
             </p>
-            <button
-              type="button"
-              onClick={onRunFullReview}
-              className="w-full py-2.5 px-4 rounded-xl text-sm font-bold transition cursor-pointer flex items-center justify-center gap-2"
-              style={{
-                backgroundColor: 'var(--accent)',
-                color: 'var(--on-accent)',
-              }}
-            >
-              <Activity className="w-4 h-4" aria-hidden="true" />
-              Run Game Review
-            </button>
+            <div className="w-full flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onRunFullReview(toReviewEngineConfig(engineConfig, reviewSettings))}
+                className="flex-1 py-2.5 px-4 rounded-xl text-sm font-bold transition cursor-pointer flex items-center justify-center gap-2"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--on-accent)',
+                }}
+              >
+                <Activity className="w-4 h-4" aria-hidden="true" />
+                Run Game Review
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAnalysisSettings(true)}
+                aria-label="Analysis settings"
+                title="Analysis settings (nodes, Hash, Cloud Assist)"
+                className="min-h-[42px] px-3 rounded-xl flex items-center justify-center cursor-pointer transition"
+                style={{
+                  backgroundColor: 'var(--surface-raised)',
+                  color: 'var(--text)',
+                  border: '1px solid var(--line)',
+                }}
+              >
+                <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -754,19 +822,38 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
                   {summary.openingName}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={onOpenReport}
-                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer transition"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  color: 'var(--accent)',
-                  border: '1px solid var(--line)',
-                }}
-              >
-                <FileBarChart className="w-3.5 h-3.5" />
-                Full Report
-              </button>
+              {isVariation && onReturnToMainline ? (
+                <button
+                  type="button"
+                  onClick={onReturnToMainline}
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer transition"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--on-accent)',
+                  }}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  Mainline
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowAnalysisSettings(true)}
+                  title="Change review depth, Hash, or Cloud/Device mode"
+                  className="px-2 py-1.5 rounded-lg text-[10px] font-mono font-semibold shrink-0 cursor-pointer transition"
+                  style={{
+                    backgroundColor: 'var(--surface-inset)',
+                    color: 'var(--muted)',
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  {summary.engineConfig.nodes && summary.engineConfig.nodes > 0
+                    ? `${Math.round(summary.engineConfig.nodes / 1000)}k nodes`
+                    : `d${summary.engineConfig.depth}`}
+                  {' · '}
+                  {summary.engineConfig.useCloudEval === false ? 'Device' : 'Cloud'}
+                </button>
+              )}
             </div>
 
             {/* Side-by-side Accuracy & ACPL Cards */}
@@ -1261,6 +1348,22 @@ export const GameReviewPanel: React.FC<GameReviewPanelProps> = ({
           </div>
         )}
       </div>
+
+      <AnalysisSettingsModal
+        open={showAnalysisSettings}
+        totalPlies={totalPlies}
+        settings={reviewSettings}
+        onChange={(next) => {
+          setReviewSettings(next);
+          saveReviewSettings(next);
+        }}
+        onClose={() => setShowAnalysisSettings(false)}
+        onRunReview={(chosen) => {
+          setReviewSettings(chosen);
+          saveReviewSettings(chosen);
+          onRunFullReview(toReviewEngineConfig(engineConfig, chosen));
+        }}
+      />
     </div>
   );
 };

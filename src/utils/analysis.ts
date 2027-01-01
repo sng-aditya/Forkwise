@@ -489,13 +489,19 @@ export async function runFullGameAnalysis(
 
   const gameId = options?.gameId || `game-${Date.now()}`;
   const requestedConfig = options?.engineConfig || DEFAULT_ENGINE_CONFIG;
-  // Cap full-game batch review at depth 11 (or user movetimeMs) by default so an entire
-  // 40-move game finishes in ~8-15s on single-threaded WASM instead of several minutes.
-  const reviewConfig: EngineConfig = {
-    ...requestedConfig,
-    depth: Math.min(requestedConfig.depth, 11),
-    movetimeMs: requestedConfig.movetimeMs > 0 ? Math.min(requestedConfig.movetimeMs, 600) : 0,
-  };
+  const hasExplicitNodes = Boolean(requestedConfig.nodes && requestedConfig.nodes > 0);
+  // Honor explicit deterministic node budgets (`go nodes N`); otherwise cap batch review
+  // at depth 11 so an entire 40-move game finishes quickly on single-threaded WASM.
+  const reviewConfig: EngineConfig = hasExplicitNodes
+    ? {
+        ...requestedConfig,
+        movetimeMs: 0,
+      }
+    : {
+        ...requestedConfig,
+        depth: Math.min(requestedConfig.depth, 11),
+        movetimeMs: requestedConfig.movetimeMs > 0 ? Math.min(requestedConfig.movetimeMs, 600) : 0,
+      };
   const rules = options?.rules || DEFAULT_CLASSIFICATION_RULES;
 
   const evals: PositionEvalResult[] = [];
@@ -686,6 +692,7 @@ export async function runFullGameAnalysis(
       tacticalReason: reason,
       engineDepth: before.depth,
       engineTimeMs: before.timeMs,
+      evalSource: before.source,
       openingStatus: isBook ? `${opening.eco}: ${opening.name}` : null,
       engineConfigVersion: reviewConfig.engineVersion,
     });

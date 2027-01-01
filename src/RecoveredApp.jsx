@@ -818,7 +818,7 @@ export function App() {
 		ce,
 		Te,
 		H
-	]), fn = async (t = N, n = A, r = oe, i = ce) => {
+	]), fn = async (t = N, n = A, r = oe, i = ce, engineConfigOverride = null) => {
 		if (t.length === 0 || ct) return;
 		let a = reviewEngineRef.current || ft.current;
 		if (!a) {
@@ -845,7 +845,7 @@ export function App() {
 				dt({ done, total });
 			}, () => pt.current || runId !== analysisRunIdRef.current, {
 				gameId: n,
-				engineConfig: V.engineConfig,
+				engineConfig: engineConfigOverride || V.engineConfig,
 				rules: V.classificationRules
 			});
 			if (runId !== analysisRunIdRef.current || pt.current) return;
@@ -1490,7 +1490,7 @@ export function App() {
 												]
 											}),
 											(o === `analysis` || o === `review`) && me && !u && J.jsx(`div`, {
-												className: `hidden sm:flex absolute top-0 bottom-0 left-[calc(100%+8px)]`,
+												className: `flex absolute top-0 bottom-0 left-[calc(100%+6px)] sm:left-[calc(100%+8px)]`,
 												children: J.jsx(Su, {
 													scoreCp: wn,
 													scoreMate: En,
@@ -1916,7 +1916,7 @@ export function App() {
 									explanationLevel: V.explanationLevel,
 									pgn: un,
 									fen: G,
-									onRunFullReview: () => fn(),
+									onRunFullReview: (overrideConfig) => fn(undefined, undefined, undefined, undefined, overrideConfig),
 									onSelectPly: (e) => {
 										F(null), setBestLineArrow(null), de(e);
 									},
@@ -1924,6 +1924,8 @@ export function App() {
 									onToggleEnginePaused: () => _e((e) => !e),
 									onSaveGame: () => { dn(); showToast(`Game saved to library.`); },
 									onOpenReport: () => s(`report`),
+									isVariation: Boolean(P),
+									onReturnToMainline: () => { if (P) { de(P.branchPly); F(null); } },
 									onFlipBoard: () => p((cur) => cur === `w` ? `b` : `w`),
 									playerPerspective: oe.white === e.displayName ? `w` : oe.black === e.displayName ? `b` : `neutral`,
 									result: oe.result,
